@@ -36,6 +36,8 @@ import { assessCategory, createCategoryRecommendationRateLimit } from './categor
 import { attributeDefinitions } from './category-attributes.js'
 import { createCategoryAppeal, listCategoryAppeals, updateCategoryAppeal } from './category-appeals.js'
 import { loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
+import { canReadListingPhoto } from './listing-photo-access.js'
+import { posix } from 'node:path'
 
 const mapService = new MapService()
 const thumbnailCache = new Map<string, { data: Buffer; expiresAt: number }>()
@@ -78,14 +80,16 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
     app.use(cors({ origin: allowedFrontendUrls, credentials: true }))
     app.use(['/api/buy-requests', '/api/products'], express.json({ limit: '56mb' }))
     app.use(express.json({ limit: '8mb' }))
-    app.get('/api/photo-thumbnail', async (request, response) => {
+    app.get('/api/photo-thumbnail', readOnlyAuth, async (request, response) => {
         const path = typeof request.query.path === 'string' ? request.query.path : ''
         const match = path.match(/^\/uploads\/(products|buy-requests)\/([0-9a-f-]{36}(?:\/[0-9a-f-]{36})?)\/(\d+)\.(jpg|png|webp|gif)$/i)
         if (!match) { response.status(404).end(); return }
         try {
+            response.set('Cache-Control', 'no-store')
+            if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
             const file = join(fileURLToPath(new URL('../uploads', import.meta.url)), match[1], match[2], `${match[3]}.${match[4]}`)
             const cached = thumbnailCache.get(path)
-            if (cached && cached.expiresAt > Date.now()) { response.set('Cache-Control', 'public, max-age=3600').type('image/webp').send(cached.data); return }
+            if (cached && cached.expiresAt > Date.now()) { response.type('image/webp').send(cached.data); return }
             let pending = thumbnailPending.get(path)
             if (!pending) {
                 if (thumbnailPending.size >= thumbnailPendingLimit) { response.status(503).set('Retry-After', '1').end(); return }
@@ -96,10 +100,25 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
             try { thumbnail = await pending } finally { if (thumbnailPending.get(path) === pending) thumbnailPending.delete(path) }
             if (thumbnailCache.size >= thumbnailCacheLimit) thumbnailCache.delete(thumbnailCache.keys().next().value!)
             thumbnailCache.set(path, { data: thumbnail, expiresAt: Date.now() + 3600_000 })
-            response.set('Cache-Control', 'public, max-age=3600').type('image/webp').send(thumbnail)
+            response.type('image/webp').send(thumbnail)
         } catch { response.status(404).end() }
     })
-    app.use('/uploads', express.static(fileURLToPath(new URL('../uploads', import.meta.url))))
+    app.use('/uploads', (request, response, next) => {
+        try {
+            const normalized = posix.normalize(decodeURIComponent(request.path).replace(/\\/g, '/'))
+            if (/^\/(products|buy-requests)(\/|$)/i.test(normalized)) return readOnlyAuth(request, response, next)
+            next()
+        } catch { response.status(404).set('Cache-Control', 'no-store').end() }
+    }, async (request, response, next) => {
+        try {
+            const decoded = decodeURIComponent(request.path).replace(/\\/g, '/')
+            const normalized = posix.normalize(decoded)
+            if (!/^\/(products|buy-requests)(\/|$)/i.test(normalized)) { next(); return }
+            response.set('Cache-Control', 'no-store')
+            if (!await canReadListingPhoto(`/uploads${normalized}`, request.authUser?.id)) { response.status(404).end(); return }
+            next()
+        } catch { response.status(404).set('Cache-Control', 'no-store').end() }
+    }, express.static(fileURLToPath(new URL('../uploads', import.meta.url))))
     app.get('/api/share-avatar/:username', async (request, response, next) => {
         try {
             const bytes = await getShareAvatar(String(request.params.username), request)
