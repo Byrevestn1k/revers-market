@@ -96,6 +96,35 @@ if (enabled) {
         expect((await request(app).patch('/api/admin/products/00000000-0000-0000-0000-000000000000').set('Cookie', cookies.analyst).send({ status: 'active' })).status).toBe(404);
       } finally { await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]); }
     });
+    it('aggregates category descendants without multiplying requests and protects the report', async () => {
+      const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id;
+      const created: string[] = [];
+      let productId: string | undefined;
+      try {
+        for (let n = 0; n < 2; n++) created.push((await pool.query(`INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,created_at)
+          VALUES($1,$2,'Тестова категорія',10,'kg','UAH','private-category-marker','2002-02-01T12:00:00Z') RETURNING id`, [roleIds.ordinary, category])).rows[0].id);
+        productId = (await pool.query(`INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,created_at)
+          VALUES($1,$2,'Тестовий товар',10,'kg',1,'UAH','pickup','private-category-marker','2002-02-01T12:00:00Z') RETURNING id`, [roleIds.admin, category])).rows[0].id;
+        for (const seller of [roleIds.admin, roleIds.analyst]) {
+          await pool.query(`INSERT INTO offers(buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery,status)
+            VALUES($1,$2,5,'kg',1,'UAH','Самовивіз','submitted')`, [created[0], seller]);
+          await pool.query(`INSERT INTO orders(buy_request_id,buyer_id,seller_id,status,currency,subtotal,quantity)
+            VALUES($1,$2,$3,'selected','UAH',2,2)`, [created[0], roleIds.ordinary, seller]);
+        }
+        const path = '/api/admin/analytics/categories?from=2002-02-01&to=2002-02-02';
+        expect((await request(app).get(path)).status).toBe(401);
+        expect((await request(app).get(path).set('Cookie', cookies.moderator)).status).toBe(403);
+        const response = await request(app).get(path).set('Cookie', cookies.analyst);
+        expect(response.status).toBe(200);
+        expect(response.body.categories).toHaveLength(1);
+        expect(response.body.categories[0]).toMatchObject({ products: 1, requests: 2, answered: 1, unanswered: 1, withDeal: 1, sellers: 1, responseRate: 50, dealRate: 50, daily: [{ date: '2002-02-01', products: 1, requests: 2 }] });
+        expect(JSON.stringify(response.body)).not.toContain('private-category-marker');
+        expect((await request(app).get('/api/admin/analytics/categories?from=2002-02-02&to=2002-02-01').set('Cookie', cookies.analyst)).status).toBe(400);
+      } finally {
+        await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]);
+        if (productId) await pool.query('DELETE FROM products WHERE id=$1', [productId]);
+      }
+    });
     it('protects critical operations against CSRF, self elevation, superadmin creation and stale sessions', async () => {
       const payload = { userId: roleIds.ordinary, roleId: 'analyst', reason: 'access_assignment' };
       expect((await request(app).post('/api/admin/grants').set('Cookie', cookies.super_admin).send(payload)).status).toBe(403);

@@ -8,6 +8,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { adminRequest } from './api';
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 type Report = { period: { from: string; to: string }; metrics: { id: string; label: string; value: number | null; unit?: string; description: string }[]; series: { date: string; users: number; products: number; requests: number; offers: number; deals: number }[]; generatedAt: string };
+type CategoryRow = { category: string; products: number; requests: number; unanswered: number; answered: number; withDeal: number; sellers: number; responseRate: number | null; dealRate: number | null; daily: { date: string; products: number; requests: number }[] };
 const today = () => new Date().toISOString().slice(0, 10);
 const monthAgo = () => new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
 function Chart({ report, type }: { report: Report; type: 'line' | 'bar' }) {
@@ -42,25 +43,41 @@ export function Dashboard() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
+  const [section, setSection] = useState<'dashboard' | 'categories'>('dashboard');
+  const [categories, setCategories] = useState<CategoryRow[] | null>(null);
+  const requestId = useRef(0);
   const canRead = permissions?.includes('analytics.read');
   async function load() {
-    setError(''); setLoading(true); setReport(null);
-    try { setReport(await adminRequest<Report>(`/api/admin/dashboard?${new URLSearchParams({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z` })}`)); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Помилка звіту'); }
-    finally { setLoading(false); }
+    const current = ++requestId.current;
+    setError(''); setLoading(true); setReport(null); setCategories(null);
+    try {
+      const query = new URLSearchParams({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z` });
+      if (section === 'categories') { const data = await adminRequest<{ categories: CategoryRow[] }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) setCategories(data.categories); }
+      else { const data = await adminRequest<Report>(`/api/admin/dashboard?${query}`); if (current === requestId.current) setReport(data); }
+    }
+    catch (e) { if (current === requestId.current) setError(e instanceof Error ? e.message : 'Помилка звіту'); }
+    finally { if (current === requestId.current) setLoading(false); }
   }
-  useEffect(() => { if (canRead) void load(); }, [canRead]);
+  useEffect(() => { if (canRead) void load(); }, [canRead, section]);
   return <Box sx={{ py: 2, minWidth: 0 }}><Title title="Головна панель" />
     <Typography variant="h4" gutterBottom>ДещоТреба · Адміністрування</Typography>
     {!canRead ? <Alert severity="info">Виберіть доступний розділ у меню. Перегляд статистики потребує окремого дозволу.</Alert> : <>
       <Box component="form" onSubmit={e => { e.preventDefault(); void load(); }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, my: 2 }}>
+        <TextField label="Розділ" select value={section} onChange={e => setSection(e.target.value as 'dashboard' | 'categories')}><MenuItem value="dashboard">Головна</MenuItem><MenuItem value="categories">Категорії</MenuItem></TextField>
         <TextField label="Від (UTC, включно)" type="date" value={from} onChange={e => setFrom(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="До (UTC, не включно)" type="date" value={to} onChange={e => setTo(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <Button type="submit" variant="contained" disabled={loading}>Показати</Button>
-        <TextField label="Графік" select value={chartType} onChange={e => setChartType(e.target.value as 'line' | 'bar')}><MenuItem value="line">Лінії</MenuItem><MenuItem value="bar">Стовпчики</MenuItem></TextField>
+        {section === 'dashboard' && <TextField label="Графік" select value={chartType} onChange={e => setChartType(e.target.value as 'line' | 'bar')}><MenuItem value="line">Лінії</MenuItem><MenuItem value="bar">Стовпчики</MenuItem></TextField>}
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {loading && <Typography role="status">Завантаження…</Typography>}
+      {categories && <Card><CardContent><Typography variant="h6">Категорії верхнього рівня</Typography><Typography variant="body2">Товари й запити створені в періоді. Продавці — окремі автори цих товарів. Наявність угоди та пропозиції визначається на момент звіту; одна часткова угода не означає виконання запиту.</Typography>
+        {!categories.length ? <Typography>Даних за період немає</Typography> : categories.map(row => <Box key={row.category} component="section" sx={{ borderTop: 1, borderColor: 'divider', py: 2 }}><Typography variant="h6">{row.category}</Typography>
+          <Typography>Товари: {row.products}; запити: {row.requests}; без пропозицій: {row.unanswered}; автори товарів: {row.sellers}.</Typography>
+          <Typography>З пропозицією: {row.responseRate === null ? 'немає даних' : `${row.responseRate.toLocaleString('uk-UA', { maximumFractionDigits: 1 })}%`}; з угодою: {row.dealRate === null ? 'немає даних' : `${row.dealRate.toLocaleString('uk-UA', { maximumFractionDigits: 1 })}%`}.</Typography>
+          {row.unanswered > 0 && row.sellers === 0 && <Typography>Є запити без пропозицій; товарів від продавців за цей період немає.</Typography>}
+          <details><summary>Динаміка за днями (UTC)</summary>{row.daily.map(day => <Typography key={day.date} variant="body2">{day.date}: товари {day.products}, запити {day.requests}</Typography>)}</details>
+        </Box>)}</CardContent></Card>}
       {report && <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 2 }}>
         {report.metrics.map(metric => <Card key={metric.id}><CardContent><Typography color="text.secondary">{metric.label}</Typography><Typography variant="h4">{metric.value === null ? 'Даних поки немає' : `${metric.value.toLocaleString('uk-UA')}${metric.unit ? ` ${metric.unit}` : ''}`}</Typography><Typography variant="body2" sx={{ mt: 1 }}>{metric.description.replace('accepted_quantity > 0', 'прийнятою кількістю понад 0').replace('last_seen_at не є історією активності', 'час останнього відвідування не є історією активності')}</Typography></CardContent></Card>)}
       </Box><Funnel report={report} /><Card sx={{ mt: 2 }}><CardContent><Typography variant="h6">Створені записи за днями (UTC)</Typography>{report.series.length ? <Chart report={report} type={chartType} /> : <Typography>Даних поки немає</Typography>}</CardContent></Card>

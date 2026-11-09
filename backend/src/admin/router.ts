@@ -4,6 +4,7 @@ import { pool } from '../db/client.js';
 import { createSearchRateLimiter } from '../search-rate-limit.js';
 import { loadAdminAccess, mutationProtection, requirePermission } from './access.js';
 import { dashboard, parsePeriod } from './metrics.js';
+import { categoryAnalytics } from './category-analytics.js';
 import { listResource, resources, resourceDetail } from './resources.js';
 import { operations, applyOperation } from './operations.js';
 import { changeGrant, uuid } from './grants.js';
@@ -20,6 +21,11 @@ export function adminRouter() {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD', message: 'Період має тривати від 1 мс до 93 днів' }); return; }
     response.json(await dashboard(period));
+  }));
+  router.get('/analytics/categories', requirePermission('analytics.read'), handle(async (request, response) => {
+    const period = parsePeriod(request.query.from, request.query.to);
+    if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    response.json({ period, categories: await categoryAnalytics(period) });
   }));
   for (const name of Object.keys(resources) as (keyof typeof resources)[]) {
     router.get(`/${name}`, requirePermission(resources[name].permission), handle(async (request, response) => {
