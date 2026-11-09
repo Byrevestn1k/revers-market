@@ -35,6 +35,7 @@ import { createSearchRateLimiter } from './search-rate-limit.js'
 import { assessCategory, createCategoryRecommendationRateLimit } from './category-recommendation.js'
 import { attributeDefinitions } from './category-attributes.js'
 import { createCategoryAppeal, listCategoryAppeals, updateCategoryAppeal } from './category-appeals.js'
+import { loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
 
 const mapService = new MapService()
 const thumbnailCache = new Map<string, { data: Buffer; expiresAt: number }>()
@@ -240,8 +241,8 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
         return { status: 200, body: await assessCategory({ title, description, categoryId, unit, attributeHints }) }
     }))
     app.post('/api/category-appeals', requireAuth, withResult((request) => createCategoryAppeal(request.authUser!, request.body ?? {})))
-    app.get('/api/moderation/category-appeals', requireAuth, withResult((request) => listCategoryAppeals(request.authUser!)))
-    app.patch('/api/moderation/category-appeals/:id', requireAuth, withResult((request) => updateCategoryAppeal(request.authUser!, String(request.params.id), request.body?.status)))
+    app.get('/api/moderation/category-appeals', requireAuth, loadAdminAccess, requirePermission('moderation.read'), withResult(() => listCategoryAppeals()))
+    app.patch('/api/moderation/category-appeals/:id', requireAuth, loadAdminAccess, requirePermission('moderation.decide'), mutationProtection, withResult((request) => updateCategoryAppeal(request.authUser!, String(request.params.id), request.body ?? {})))
 
     app.get('/api/settlements', (request, response) => {
         if (request.query.mode === 'regions') { response.json(listSettlementRegions()); return }
