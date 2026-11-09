@@ -1,6 +1,6 @@
 import { adminActionLabel, reasonLabels } from './Operations';
-import { Alert, Box, useMediaQuery } from '@mui/material';
-import { List, Datagrid, TextField, DateField, TextInput, FunctionField, usePermissions, SimpleList, SelectInput, DateInput, TopToolbar, FilterButton, SortButton, useResourceContext } from 'react-admin';
+import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
+import { List, Datagrid, TextField, DateField, TextInput, FunctionField, usePermissions, SimpleList, SelectInput, DateInput, TopToolbar, FilterButton, SortButton, useResourceContext, useListContext } from 'react-admin';
 export const resources = [
   { name: 'users', label: 'Користувачі', permission: 'users.read', fields: ['username', 'nickname'], dates: ['createdAt', 'lastSeenAt', 'restrictedUntil'] },
   { name: 'products', label: 'Товари', permission: 'products.read', fields: ['title', 'status', 'hidden', 'categoryId'], dates: ['createdAt'] },
@@ -12,6 +12,15 @@ export const resources = [
 ];
 export const labels: Record<string, string> = { id: 'Ідентифікатор', username: 'Логін', title: 'Назва', status: 'Статус', categoryId: 'Категорія', requestId: 'Запит', actorId: 'Виконавець', action: 'Операція', entityType: 'Тип об’єкта', entityId: 'Об’єкт', targetType: 'Тип об’єкта', targetId: 'Об’єкт', reason: 'Причина', result: 'Результат', createdAt: 'Створено', lastSeenAt: 'Остання активність', nickname: 'Публічне ім’я', hidden: 'Приховано', restrictedUntil: 'Обмеження до' };
 export const values: Record<string, string> = { restricted: 'Обмежено', draft: 'Чернетка', active: 'Активний', paused: 'Призупинено', sold: 'Продано', expired: 'Строк минув', open: 'Відкрито', partially_selected: 'Частково обрано', partially_completed: 'Частково завершено', partially_fulfilled: 'Частково виконано', completed: 'Завершено', fulfilled: 'Виконано', cancelled: 'Скасовано', submitted: 'Надіслано', accepted: 'Прийнято', partially_accepted: 'Частково прийнято', rejected: 'Відхилено', withdrawn: 'Відкликано', selected: 'Обрано', in_progress: 'Виконується', buyer_marked_completed: 'Покупець підтвердив', seller_marked_completed: 'Продавець підтвердив', failed: 'Не виконано', disputed: 'Спір', under_review: 'На розгляді', resolved: 'Розглянуто', dismissed: 'Відхилено', user: 'Користувач', product: 'Товар', buy_request: 'Запит покупця', order: 'Угода', message: 'Повідомлення' };
+function UsersSummary() {
+  const { total, filterValues, isPending } = useListContext();
+  const filtered = Object.values(filterValues ?? {}).some(value => value !== '' && value !== null && value !== undefined);
+  if (isPending || total === undefined) return null;
+  return <Box sx={{ px: 2, pt: 1 }}><Typography role="status">{filtered ? `Знайдено за поточними умовами: ${total}` : `Усього зареєстрованих користувачів: ${total}`}</Typography>
+    {filtered && <Typography variant="body2">Щоб побачити всіх, очистьте пошук і вимкніть активні фільтри.</Typography>}
+    {total === 0 && <Typography variant="body2">Користувачів за цими умовами не знайдено.</Typography>}
+  </Box>;
+}
 export function ResourceList({ fields, dates, permission }: { fields: string[]; dates: string[]; permission: string }) {
   const resource = useResourceContext() ?? '';
   const filters = [<TextInput key="q" source="q" label="Пошук за ID або назвою" alwaysOn />, <DateInput key="from" source="from" label="Створено від (UTC)" />, <DateInput key="to" source="to" label="Створено до, не включно (UTC)" />];
@@ -24,6 +33,7 @@ export function ResourceList({ fields, dates, permission }: { fields: string[]; 
   if (isPending) return <p>Завантаження…</p>;
   if (!permissions?.includes(permission)) return <Alert severity="error">Недостатньо прав для цього розділу</Alert>;
   return <List actions={<TopToolbar><FilterButton /><SortButton fields={['createdAt', 'id']} /></TopToolbar>} filterDefaultValues={resource === 'moderation' ? { status: 'open' } : undefined} exporter={false} sort={{ field: 'createdAt', order: 'DESC' }} filters={filters} empty={false}>
+    {resource === 'users' && <UsersSummary />}
     {mobile ? <SimpleList linkType="show"
       primaryText={record => record.title ?? record.username ?? record.id}
       secondaryText={record => <Box component="span" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
