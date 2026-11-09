@@ -46,6 +46,7 @@ if (enabled) {
         expect((await request(app).post('/api/admin/grants').set('Cookie', cookies[role]).set('Origin', origin).set('X-Admin-Action', '1').send({ userId: roleIds[role], roleId: 'admin', reason: 'access_assignment' })).status).toBe(403);
       }
       expect((await request(app).get('/api/admin/users').set('Cookie', cookies.analyst)).status).toBe(403);
+      expect((await request(app).get('/api/admin/dashboard').set('Cookie', cookies.moderator)).status).toBe(403);
       expect((await request(app).get('/api/admin/products').set('Cookie', cookies.moderator)).status).toBe(200);
     });
     it('returns only allowed fields and real metrics with missing activity data', async () => {
@@ -65,6 +66,7 @@ if (enabled) {
       expect(metrics.status).toBe(200);
       expect(metrics.body.metrics.find((m: { id: string }) => m.id === 'dau').value).toBeNull();
       expect(metrics.body.metrics.find((m: { id: string }) => m.id === 'requestResponseRate').value).toBeNull();
+      expect(metrics.body.metrics.find((m: { id: string }) => m.id === 'firstOfferHours').value).toBeNull();
       expect(JSON.stringify(metrics.body)).not.toMatch(/latitude|longitude|password|token|phone|address/i);
       expect((await request(app).get('/api/admin/dashboard?from=2000-01-01&to=2026-01-01').set('Cookie', cookies.analyst)).status).toBe(400);
       expect((await request(app).get('/api/admin/users?perPage=1000').set('Cookie', cookies.admin)).status).toBe(400);
@@ -79,16 +81,18 @@ if (enabled) {
             VALUES($1,$2,'Аналітичний запит',10,'kg','UAH','Без точних координат','2001-02-01T12:00:00Z') RETURNING id`, [roleIds.ordinary, category]);
           created.push(result.rows[0].id);
         }
-        for (const seller of [roleIds.admin, roleIds.analyst]) {
+        for (const [index, seller] of [roleIds.admin, roleIds.analyst].entries()) {
           await pool.query(`INSERT INTO offers(buy_request_id,seller_id,offered_quantity,accepted_quantity,unit,unit_price,currency,delivery,status,created_at)
             VALUES($1,$2,5,2,'kg',1,'UAH','Самовивіз','partially_accepted','2001-02-01T13:00:00Z')`, [created[0], seller]);
           await pool.query(`INSERT INTO orders(buy_request_id,buyer_id,seller_id,status,currency,subtotal,quantity,created_at)
-            VALUES($1,$2,$3,'selected','UAH',2,2,'2001-02-01T14:00:00Z')`, [created[0], roleIds.ordinary, seller]);
+            VALUES($1,$2,$3,$4,'UAH',2,2,'2001-02-01T14:00:00Z')`, [created[0], roleIds.ordinary, seller, index === 0 ? 'completed' : 'cancelled']);
         }
+        await pool.query(`INSERT INTO offers(buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery,status,created_at)
+          VALUES($1,$2,5,'kg',1,'UAH','Самовивіз','draft','2001-02-01T13:00:00Z')`, [created[1], roleIds.admin]);
         const response = await request(app).get('/api/admin/dashboard?from=2001-02-01&to=2001-02-02').set('Cookie', cookies.analyst);
         expect(response.status).toBe(200);
         const values = Object.fromEntries(response.body.metrics.map((m: { id: string; value: number | null }) => [m.id, m.value]));
-        expect(values).toMatchObject({ requests: 2, offers: 2, deals: 2, products: 0, requestResponseRate: 50, offerAcceptanceRate: 100 });
+        expect(values).toMatchObject({ requests: 2, offers: 3, deals: 2, products: 0, requestResponseRate: 50, offerAcceptanceRate: 100, unansweredRequests: 1, answeredRequests: 1, requestsWithAcceptedOffer: 1, meanOffers: 1, medianOffers: 1, firstOfferHours: null, requestsWithDeal: 1, requestsWithCompletedDeal: 1 });
         expect((await request(app).patch('/api/admin/products/00000000-0000-0000-0000-000000000000').set('Cookie', cookies.analyst).send({ status: 'active' })).status).toBe(404);
       } finally { await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]); }
     });

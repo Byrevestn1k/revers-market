@@ -9,6 +9,14 @@ export const metricDefinitions = [
   { id: 'requestResponseRate', label: 'Запити з відповіддю, %', unit: '%', description: '100 × запити періоду з хоча б однією нечернетковою пропозицією на момент звіту / усі запити періоду. Один запит рахується один раз.' },
   { id: 'offerAcceptanceRate', label: 'Пропозиції з прийняттям, %', unit: '%', description: '100 × пропозиції періоду з accepted_quantity > 0 / нечернеткові пропозиції періоду. Часткове прийняття рахується один раз.' },
   { id: 'dau', label: 'DAU', description: 'Даних поки немає: last_seen_at не є історією активності.' },
+  { id: 'unansweredRequests', label: 'Запити без пропозицій', description: 'Запити періоду без нечернеткової пропозиції на момент звіту.' },
+  { id: 'answeredRequests', label: 'Запити з пропозиціями', description: 'Запити періоду з принаймні однією нечернетковою пропозицією на момент звіту.' },
+  { id: 'requestsWithAcceptedOffer', label: 'Запити з прийнятою пропозицією', description: 'Запити періоду з принаймні однією пропозицією, яка зараз має прийняту кількість понад нуль.' },
+  { id: 'meanOffers', label: 'Середня кількість пропозицій', description: 'Нечернеткові пропозиції на запит періоду, включно із запитами без пропозицій.' },
+  { id: 'medianOffers', label: 'Медіанна кількість пропозицій', description: 'Медіана пропозицій на запит періоду, включно з нульовими значеннями.' },
+  { id: 'firstOfferHours', label: 'Час до першої пропозиції', unit: 'год', description: 'Недоступний: час відправлення не зберігається для всіх пропозицій.' },
+  { id: 'requestsWithDeal', label: 'Запити з угодою', description: 'Запити періоду з принаймні однією угодою; кожен запит рахується один раз.' },
+  { id: 'requestsWithCompletedDeal', label: 'Запити із завершеною угодою', description: 'Запити періоду з принаймні однією завершеною угодою; часткове завершення не означає повного виконання запиту.' },
 ] as const;
 
 type Dashboard = { period: { from: string; to: string }; metrics: { id: string; label: string; description: string; value: number | null; unit?: string }[]; series: Record<string, unknown>[]; generatedAt: string };
@@ -47,10 +55,27 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
         FROM buy_requests r WHERE r.created_at >= $1 AND r.created_at < $2) AS response,
       (SELECT 100.0*count(*) FILTER(WHERE accepted_quantity > 0)/NULLIF(count(*),0)
         FROM offers WHERE created_at >= $1 AND created_at < $2 AND status <> 'draft') AS acceptance`, [period.from, period.to]);
+    const funnel = await db.query(`WITH cohort AS (
+      SELECT id, created_at FROM buy_requests WHERE created_at >= $1 AND created_at < $2
+    ), per_request AS (
+      SELECT r.id, count(o.id)::int AS offer_count,
+        count(o.id) FILTER (WHERE o.accepted_quantity > 0)::int AS accepted_count,
+        EXISTS(SELECT 1 FROM orders d WHERE d.buy_request_id=r.id) AS has_deal,
+        EXISTS(SELECT 1 FROM orders d WHERE d.buy_request_id=r.id AND d.status='completed') AS has_completed
+      FROM cohort r LEFT JOIN offers o ON o.buy_request_id=r.id AND o.status <> 'draft'
+      GROUP BY r.id, r.created_at
+    ) SELECT count(*) FILTER (WHERE offer_count=0)::int AS unanswered,
+      count(*) FILTER (WHERE offer_count>0)::int AS answered,
+      count(*) FILTER (WHERE accepted_count>0)::int AS accepted,
+      avg(offer_count) AS mean_offers, percentile_cont(0.5) WITHIN GROUP (ORDER BY offer_count) AS median_offers,
+      count(*) FILTER (WHERE has_deal)::int AS with_deal,
+      count(*) FILTER (WHERE has_completed)::int AS with_completed FROM per_request`, [period.from, period.to]);
     await db.query('COMMIT');
     const totals: Record<string, number | null> = { users: 0, products: 0, requests: 0, offers: 0, deals: 0, dau: null,
       requestResponseRate: rates.rows[0].response === null ? null : Number(rates.rows[0].response),
       offerAcceptanceRate: rates.rows[0].acceptance === null ? null : Number(rates.rows[0].acceptance) };
+    const f = funnel.rows[0];
+    Object.assign(totals, { unansweredRequests: f.unanswered, answeredRequests: f.answered, requestsWithAcceptedOffer: f.accepted, meanOffers: f.mean_offers === null ? null : Number(f.mean_offers), medianOffers: f.median_offers === null ? null : Number(f.median_offers), firstOfferHours: null, requestsWithDeal: f.with_deal, requestsWithCompletedDeal: f.with_completed });
     for (const row of series.rows) for (const id of ['users', 'products', 'requests', 'offers', 'deals']) totals[id] = (totals[id] ?? 0) + row[id];
     const result: Dashboard = { period, metrics: metricDefinitions.map(def => ({ ...def, value: totals[def.id] })), series: series.rows, generatedAt: new Date().toISOString() };
     if (cache.size >= 32) cache.delete(cache.keys().next().value!);
