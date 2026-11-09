@@ -1,7 +1,7 @@
 type Row = { category: string; products: number; requests: number; unanswered: number; answered: number; withDeal: number; sellers: number; responseRate: number | null; dealRate: number | null };
 export function csvCell(value: string | number | null): string {
   let text = value === null ? '' : String(value);
-  if (/^[\s\u0000-\u001f]*[=+@\-\t\r]/.test(text)) text = `'${text}`;
+  if (typeof value === 'string' && /^[\s\u0000-\u001f]*[=+@\-\t\r]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 export function categoryCsv(rows: Row[]): string {

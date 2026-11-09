@@ -132,6 +132,31 @@ if (enabled) {
         if (productId) await pool.query('DELETE FROM products WHERE id=$1', [productId]);
       }
     });
+    it('exports dashboard aggregates only to analytics readers', async () => {
+      const path = '/api/admin/analytics/dashboard.csv?from=2004-01-01&to=2004-01-02';
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set('Cookie', cookies.moderator)).status).toBe(403);
+      const result = await request(app).get(path).set('Cookie', cookies.analyst);
+      expect(result.status).toBe(200);
+      expect(result.text).toContain('"type","metric","label","date_utc","value","unit"');
+      expect(result.text).not.toMatch(/latitude|longitude|password|phone|address/i);
+      expect((await request(app).get('/api/admin/analytics/dashboard.csv?from=2004-01-02&to=2004-01-01').set('Cookie', cookies.analyst)).status).toBe(400);
+    });
+    it('compares adjacent periods and protects comparison exports', async () => {
+      const path = '/api/admin/analytics/comparison?from=2003-02-02&to=2003-02-03';
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set('Cookie', cookies.moderator)).status).toBe(403);
+      const result = await request(app).get(path).set('Cookie', cookies.analyst);
+      expect(result.status).toBe(200);
+      expect(result.body.previousPeriod).toEqual({ from: '2003-02-01T00:00:00.000Z', to: '2003-02-02T00:00:00.000Z' });
+      expect(result.body.metrics.find((m: {id:string}) => m.id === 'requests')).toMatchObject({ current: 0, previous: 0, change: 0, percentChange: null });
+      const csv = '/api/admin/analytics/comparison.csv?from=2003-02-02&to=2003-02-03';
+      expect((await request(app).get(csv).set('Cookie', cookies.moderator)).status).toBe(403);
+      const exported = await request(app).get(csv).set('Cookie', cookies.analyst);
+      expect(exported.status).toBe(200);
+      expect(exported.text).toContain('"absolute_change","relative_change_percent"');
+      expect(exported.text).not.toMatch(/latitude|longitude|password|phone|address/i);
+    });
     it('protects critical operations against CSRF, self elevation, superadmin creation and stale sessions', async () => {
       const payload = { userId: roleIds.ordinary, roleId: 'analyst', reason: 'access_assignment' };
       expect((await request(app).post('/api/admin/grants').set('Cookie', cookies.super_admin).send(payload)).status).toBe(403);
