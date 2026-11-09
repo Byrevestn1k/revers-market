@@ -61,7 +61,7 @@ export async function listResource(name: keyof typeof resources, request: Reques
   const sortFields: Record<string,string> = { createdAt: 'created_at', id: 'id' };
   if (name === 'users') { sortFields.username = 'username'; sortFields.lastSeenAt = 'last_seen_at'; }
   if (['products','requests'].includes(name)) sortFields.title = 'title';
-  const sort = typeof filters.sort === 'string' ? sortFields[filters.sort] : 'created_at';
+  const sort = typeof filters.sort === 'string' && Object.hasOwn(sortFields, filters.sort) ? sortFields[filters.sort] : filters.sort === undefined ? 'created_at' : undefined;
   const order = filters.order ?? 'DESC';
   if (!sort || !['ASC','DESC'].includes(String(order))) return null;
   const where = `WHERE ${clauses.join(' AND ')}`;
