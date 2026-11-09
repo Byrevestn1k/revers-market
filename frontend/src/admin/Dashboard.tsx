@@ -22,6 +22,18 @@ function Chart({ report, type }: { report: Report; type: 'line' | 'bar' }) {
   }, [report, type]);
   return <div ref={element} role="img" aria-label="Щоденна кількість створених записів" style={{ height: 340, width: '100%' }} />;
 }
+function Funnel({ report }: { report: Report }) {
+  const stages = [
+    ['requests', 'Запити'], ['answeredRequests', 'З пропозиціями'],
+    ['requestsWithAcceptedOffer', 'З прийняттям зараз'], ['requestsWithDeal', 'З угодою'],
+    ['requestsWithCompletedDeal', 'Із завершеною угодою'],
+  ];
+  const values = new Map(report.metrics.map(metric => [metric.id, metric.value]));
+  return <Card sx={{ mt: 2 }}><CardContent><Typography variant="h6">Шлях запитів періоду</Typography>
+    <Typography variant="body2">Кожен запит рахується один раз на кожному етапі. Прийнята кількість може зменшитися після скасування, тому етапи не завжди послідовні. Завершена часткова угода не означає виконання всього запиту.</Typography>
+    <Box component="table" sx={{ width: '100%', mt: 2, textAlign: 'left', borderSpacing: 1 }}><tbody>{stages.map(([id, label]) => <tr key={id}><th scope="row">{label}</th><td>{values.get(id)?.toLocaleString('uk-UA') ?? 'Даних немає'}</td></tr>)}</tbody></Box>
+  </CardContent></Card>;
+}
 export function Dashboard() {
   const { permissions } = usePermissions<string[]>();
   const [from, setFrom] = useState(monthAgo);
@@ -51,7 +63,7 @@ export function Dashboard() {
       {loading && <Typography role="status">Завантаження…</Typography>}
       {report && <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 2 }}>
         {report.metrics.map(metric => <Card key={metric.id}><CardContent><Typography color="text.secondary">{metric.label}</Typography><Typography variant="h4">{metric.value === null ? 'Даних поки немає' : `${metric.value.toLocaleString('uk-UA')}${metric.unit ? ` ${metric.unit}` : ''}`}</Typography><Typography variant="body2" sx={{ mt: 1 }}>{metric.description.replace('accepted_quantity > 0', 'прийнятою кількістю понад 0').replace('last_seen_at не є історією активності', 'час останнього відвідування не є історією активності')}</Typography></CardContent></Card>)}
-      </Box><Card sx={{ mt: 2 }}><CardContent><Typography variant="h6">Створені записи за днями (UTC)</Typography>{report.series.length ? <Chart report={report} type={chartType} /> : <Typography>Даних поки немає</Typography>}</CardContent></Card>
+      </Box><Funnel report={report} /><Card sx={{ mt: 2 }}><CardContent><Typography variant="h6">Створені записи за днями (UTC)</Typography>{report.series.length ? <Chart report={report} type={chartType} /> : <Typography>Даних поки немає</Typography>}</CardContent></Card>
       <Typography variant="body2" sx={{ my: 2 }}>Оновлено: {new Date(report.generatedAt).toLocaleString('uk-UA')}. Дані відображають наявні записи; історія видалених записів не відновлюється.</Typography></>}
       <Alert severity="info">DAU, WAU, MAU, утримання та події пошуку потребують окремого збору даних. Ці звіти ще не реалізовані.</Alert>
     </>}
