@@ -5,7 +5,7 @@ import * as echarts from 'echarts/core';
 import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { adminRequest } from './api';
+import { adminDownload, adminRequest } from './api';
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 type Report = { period: { from: string; to: string }; metrics: { id: string; label: string; value: number | null; unit?: string; description: string }[]; series: { date: string; users: number; products: number; requests: number; offers: number; deals: number }[]; generatedAt: string };
 type CategoryRow = { category: string; products: number; requests: number; unanswered: number; answered: number; withDeal: number; sellers: number; responseRate: number | null; dealRate: number | null; daily: { date: string; products: number; requests: number }[] };
@@ -45,18 +45,28 @@ export function Dashboard() {
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
   const [section, setSection] = useState<'dashboard' | 'categories'>('dashboard');
   const [categories, setCategories] = useState<CategoryRow[] | null>(null);
+  const [categoryPeriod, setCategoryPeriod] = useState<{ from: string; to: string } | null>(null);
   const requestId = useRef(0);
   const canRead = permissions?.includes('analytics.read');
   async function load() {
     const current = ++requestId.current;
-    setError(''); setLoading(true); setReport(null); setCategories(null);
+    setError(''); setLoading(true); setReport(null); setCategories(null); setCategoryPeriod(null);
     try {
       const query = new URLSearchParams({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z` });
-      if (section === 'categories') { const data = await adminRequest<{ categories: CategoryRow[] }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) setCategories(data.categories); }
+      if (section === 'categories') { const data = await adminRequest<{ categories: CategoryRow[]; period: { from: string; to: string } }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) { setCategories(data.categories); setCategoryPeriod(data.period); } }
       else { const data = await adminRequest<Report>(`/api/admin/dashboard?${query}`); if (current === requestId.current) setReport(data); }
     }
     catch (e) { if (current === requestId.current) setError(e instanceof Error ? e.message : 'Помилка звіту'); }
     finally { if (current === requestId.current) setLoading(false); }
+  }
+  async function exportCategories() {
+    if (!categoryPeriod) return;
+    setError('');
+    try {
+      const url = URL.createObjectURL(await adminDownload(`/api/admin/analytics/categories.csv?${new URLSearchParams(categoryPeriod)}`));
+      const link = document.createElement('a'); link.href = url; link.download = 'categories.csv'; link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Помилка експорту'); }
   }
   useEffect(() => { if (canRead) void load(); }, [canRead, section]);
   return <Box sx={{ py: 2, minWidth: 0 }}><Title title="Головна панель" />
@@ -72,6 +82,7 @@ export function Dashboard() {
       {error && <Alert severity="error">{error}</Alert>}
       {loading && <Typography role="status">Завантаження…</Typography>}
       {categories && <Card><CardContent><Typography variant="h6">Категорії верхнього рівня</Typography><Typography variant="body2">Товари й запити створені в періоді. Продавці — окремі автори цих товарів. Наявність угоди та пропозиції визначається на момент звіту; одна часткова угода не означає виконання запиту.</Typography>
+        <Button onClick={() => void exportCategories()} disabled={!categoryPeriod}>Експортувати CSV</Button>
         {!categories.length ? <Typography>Даних за період немає</Typography> : categories.map(row => <Box key={row.category} component="section" sx={{ borderTop: 1, borderColor: 'divider', py: 2 }}><Typography variant="h6">{row.category}</Typography>
           <Typography>Товари: {row.products}; запити: {row.requests}; без пропозицій: {row.unanswered}; автори товарів: {row.sellers}.</Typography>
           <Typography>З пропозицією: {row.responseRate === null ? 'немає даних' : `${row.responseRate.toLocaleString('uk-UA', { maximumFractionDigits: 1 })}%`}; з угодою: {row.dealRate === null ? 'немає даних' : `${row.dealRate.toLocaleString('uk-UA', { maximumFractionDigits: 1 })}%`}.</Typography>

@@ -1,5 +1,10 @@
 import { HttpError, type AuthProvider, type DataProvider } from 'react-admin';
 const API = import.meta.env.VITE_API_URL ?? '';
+export async function adminDownload(path: string): Promise<Blob> {
+  const response = await fetch(`${API}${path}`, { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new Error('Не вдалося експортувати звіт');
+  return response.blob();
+}
 export type AdminSession = { user: { id: string; username: string }; permissions: string[]; roles: string[] };
 export async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API}${path}`, { ...init, credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Admin-Action': '1', ...init?.headers } });

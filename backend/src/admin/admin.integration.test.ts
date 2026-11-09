@@ -119,6 +119,13 @@ if (enabled) {
         expect(response.body.categories).toHaveLength(1);
         expect(response.body.categories[0]).toMatchObject({ products: 1, requests: 2, answered: 1, unanswered: 1, withDeal: 1, sellers: 1, responseRate: 50, dealRate: 50, daily: [{ date: '2002-02-01', products: 1, requests: 2 }] });
         expect(JSON.stringify(response.body)).not.toContain('private-category-marker');
+        const exportPath = '/api/admin/analytics/categories.csv?from=2002-02-01&to=2002-02-02';
+        expect((await request(app).get(exportPath).set('Cookie', cookies.moderator)).status).toBe(403);
+        const csv = await request(app).get(exportPath).set('Cookie', cookies.analyst);
+        expect(csv.status).toBe(200);
+        expect(csv.headers['content-type']).toMatch(/text\/csv/);
+        expect(csv.text).toContain('"1","2","1","1","1","1","50","50"');
+        expect(csv.text).not.toContain('private-category-marker');
         expect((await request(app).get('/api/admin/analytics/categories?from=2002-02-02&to=2002-02-01').set('Cookie', cookies.analyst)).status).toBe(400);
       } finally {
         await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]);
