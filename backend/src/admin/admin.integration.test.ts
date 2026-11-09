@@ -142,6 +142,31 @@ if (enabled) {
       expect(result.text).not.toMatch(/latitude|longitude|password|phone|address/i);
       expect((await request(app).get('/api/admin/analytics/dashboard.csv?from=2004-01-02&to=2004-01-01').set('Cookie', cookies.analyst)).status).toBe(400);
     });
+    it('reports only aggregate existing subscriptions with current active state', async () => {
+      const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id;
+      const ids: string[] = [];
+      try {
+        for (const [user, active] of [[roleIds.admin, true], [roleIds.analyst, false]] as const) {
+          const row = await pool.query(`INSERT INTO demand_subscriptions(user_id,category_id,country_code,active,created_at)
+            VALUES($1,$2,'UA',$3,'2005-02-01T12:00:00Z') RETURNING id`, [user, category, active]);
+          ids.push(row.rows[0].id);
+        }
+        const path = '/api/admin/analytics/subscriptions?from=2005-02-01&to=2005-02-02';
+        expect((await request(app).get(path)).status).toBe(401);
+        expect((await request(app).get(path).set('Cookie', cookies.moderator)).status).toBe(403);
+        const result = await request(app).get(path).set('Cookie', cookies.analyst);
+        expect(result.status).toBe(200);
+        expect(result.body).toMatchObject({ created: 2, currentlyActive: 1 });
+        expect(JSON.stringify(result.body)).not.toMatch(/latitude|longitude|phone|address|userId/i);
+        const csvPath = '/api/admin/analytics/subscriptions.csv?from=2005-02-01&to=2005-02-02';
+        expect((await request(app).get(csvPath).set('Cookie', cookies.moderator)).status).toBe(403);
+        const csv = await request(app).get(csvPath).set('Cookie', cookies.analyst);
+        expect(csv.status).toBe(200);
+        expect(csv.text).toContain('"created_existing","2"');
+        expect(csv.text).toContain('"currently_active","1"');
+        expect((await request(app).get('/api/admin/analytics/subscriptions?from=2005-02-02&to=2005-02-01').set('Cookie', cookies.analyst)).status).toBe(400);
+      } finally { await pool.query('DELETE FROM demand_subscriptions WHERE id=ANY($1::uuid[])', [ids]); }
+    });
     it('compares adjacent periods and protects comparison exports', async () => {
       const path = '/api/admin/analytics/comparison?from=2003-02-02&to=2003-02-03';
       expect((await request(app).get(path)).status).toBe(401);

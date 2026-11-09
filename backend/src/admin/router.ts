@@ -8,6 +8,7 @@ import { categoryAnalytics } from './category-analytics.js';
 import { categoryCsv } from './category-csv.js';
 import { comparison, comparisonCsv } from './comparison.js';
 import { dashboardCsv } from './dashboard-csv.js';
+import { subscriptionAnalytics, subscriptionCsv } from './subscription-analytics.js';
 import { listResource, resources, resourceDetail } from './resources.js';
 import { operations, applyOperation } from './operations.js';
 import { changeGrant, uuid } from './grants.js';
@@ -52,6 +53,17 @@ export function adminRouter() {
     if (!period || !Number.isFinite(new Date(new Date(period.from).getTime() - (new Date(period.to).getTime() - new Date(period.from).getTime())).getTime())) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
     response.setHeader('Content-Disposition', 'attachment; filename="comparison.csv"');
     response.type('text/csv; charset=utf-8').send(comparisonCsv(await comparison(period)));
+  }));
+  router.get('/analytics/subscriptions', requirePermission('analytics.read'), handle(async (request, response) => {
+    const period = parsePeriod(request.query.from, request.query.to);
+    if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    response.json(await subscriptionAnalytics(period));
+  }));
+  router.get('/analytics/subscriptions.csv', requirePermission('analytics.read'), handle(async (request, response) => {
+    const period = parsePeriod(request.query.from, request.query.to);
+    if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    response.setHeader('Content-Disposition', 'attachment; filename="subscriptions.csv"');
+    response.type('text/csv; charset=utf-8').send(subscriptionCsv(await subscriptionAnalytics(period)));
   }));
   for (const name of Object.keys(resources) as (keyof typeof resources)[]) {
     router.get(`/${name}`, requirePermission(resources[name].permission), handle(async (request, response) => {
