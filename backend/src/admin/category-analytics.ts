@@ -13,6 +13,9 @@ export async function categoryAnalytics(period: Period): Promise<CategoryRow[]> 
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await db.query("SET LOCAL statement_timeout='5000ms'");
+    // This report's high estimated cost otherwise triggers expensive JIT compilation
+    // even for small cohorts; limit the setting to this read-only transaction.
+    await db.query('SET LOCAL jit=off');
     const result = await db.query(`WITH RECURSIVE tree AS (
       SELECT id, id AS root_id FROM categories WHERE parent_id IS NULL
       UNION ALL SELECT c.id, t.root_id FROM categories c JOIN tree t ON c.parent_id=t.id
