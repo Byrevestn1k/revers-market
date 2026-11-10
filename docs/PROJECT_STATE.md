@@ -1,5 +1,13 @@
 # Project state
 
+**Admin main integration — перевірки тривають:** окрема гілка поєднує `origin/main` `5474b484148df357e74b23760e0c2efbc5107b5b` і Part 4 `39f89261260b41ce3f0a17198522c36b3ac576a1`. Основну БД не мігрували; дозвіл на merge в main, push і deployment відсутній. Результати перевірок необхідно підтвердити до незалежного огляду.
+
+**PWA PHYSICAL DEVICE QA — UNVERIFIED.** Власник особисто перевірить встановлення, роботу застосунку, дозвіл на сповіщення та реальну доставку Web Push після налаштування HTTPS. Перевірка на емуляторі не підтверджує перевірку на фізичному пристрої.
+
+**Окремі production-ризики:** MFA і коротші адміністративні сесії; конфігурація CDN; PostgreSQL logging; приватність фото Seller Offer та географічна приватність. Їхні наявні обмеження не вважаються усуненими цим злиттям.
+
+**Admin panel:** За повідомленням власника Parts 1–3 отримали незалежний Sol PASS. Part 4 у `codex/admin-panel-part4` додає контекстні дії на сайті та виправлення доступності Sidebar; результати й межі перевірок — [PART4.md](qa/admin-panel/PART4.md). Без push, merge, deployment чи міграцій основної БД.
+
 **Step 26:** готово до фінального незалежного перегляду на `codex/step-26-direct-product-deal`. Пакет і обмеження — у [STEP_26_FINAL_REVIEW.md](STEP_26_FINAL_REVIEW.md). Merge, push і deployment потребують окремого дозволу користувача.
 
 **Step 25:** історичний стан та результати перевірок наведено у [STEP_25_NOTIFICATION_CENTER.md](STEP_25_NOTIFICATION_CENTER.md). Код Step 26 базується на вказаному користувачем commit `1387aa2741ed4c768c1af9f9dddb9b947df20008`.
