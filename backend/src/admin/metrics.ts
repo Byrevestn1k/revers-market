@@ -6,6 +6,8 @@ export const metricDefinitions = [
   { id: 'requests', label: 'Створені запити', description: 'Наявні Buy Request, створені в обраному періоді.' },
   { id: 'offers', label: 'Створені пропозиції', description: 'Наявні Seller Offer, створені в обраному періоді.' },
   { id: 'deals', label: 'Створені угоди', description: 'Наявні Deal, створені в обраному періоді; часткові угоди рахуються окремо.' },
+  { id: 'completedDeals', label: 'Завершені угоди зі створених', description: 'Угоди, створені в обраному періоді, які на момент звіту мають статус завершених; це не дата завершення. Часткові угоди рахуються окремо.' },
+  { id: 'cancelledDeals', label: 'Скасовані угоди зі створених', description: 'Угоди, створені в обраному періоді, які на момент звіту мають статус скасованих; це не дата скасування.' },
   { id: 'requestResponseRate', label: 'Запити з відповіддю, %', unit: '%', description: '100 × запити періоду з хоча б однією нечернетковою пропозицією на момент звіту / усі запити періоду. Один запит рахується один раз.' },
   { id: 'offerAcceptanceRate', label: 'Пропозиції з прийняттям, %', unit: '%', description: '100 × пропозиції періоду з accepted_quantity > 0 / нечернеткові пропозиції періоду. Часткове прийняття рахується один раз.' },
   { id: 'dau', label: 'DAU', description: 'Даних поки немає: last_seen_at не є історією активності.' },
@@ -38,17 +40,19 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await db.query("SET LOCAL statement_timeout='5000ms'");
     const series = await db.query(`WITH events AS (
-      SELECT created_at,'users' AS kind FROM users WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'products' FROM products WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'requests' FROM buy_requests WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'offers' FROM offers WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'deals' FROM orders WHERE created_at >= $1 AND created_at < $2
+      SELECT created_at,'users' AS kind,NULL::text AS deal_status FROM users WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT created_at,'products',NULL::text FROM products WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT created_at,'requests',NULL::text FROM buy_requests WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT created_at,'offers',NULL::text FROM offers WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT created_at,'deals',status::text FROM orders WHERE created_at >= $1 AND created_at < $2
     ) SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS date,
       count(*) FILTER(WHERE kind='users')::int AS users,
       count(*) FILTER(WHERE kind='products')::int AS products,
       count(*) FILTER(WHERE kind='requests')::int AS requests,
       count(*) FILTER(WHERE kind='offers')::int AS offers,
-      count(*) FILTER(WHERE kind='deals')::int AS deals
+      count(*) FILTER(WHERE kind='deals')::int AS deals,
+      count(*) FILTER(WHERE kind='deals' AND deal_status='completed')::int AS "completedDeals",
+      count(*) FILTER(WHERE kind='deals' AND deal_status='cancelled')::int AS "cancelledDeals"
       FROM events GROUP BY 1 ORDER BY 1`, [period.from, period.to]);
     const rates = await db.query(`SELECT
       (SELECT 100.0*count(*) FILTER(WHERE EXISTS(SELECT 1 FROM offers o WHERE o.buy_request_id=r.id AND o.status <> 'draft'))/NULLIF(count(*),0)
@@ -71,12 +75,12 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
       count(*) FILTER (WHERE has_deal)::int AS with_deal,
       count(*) FILTER (WHERE has_completed)::int AS with_completed FROM per_request`, [period.from, period.to]);
     await db.query('COMMIT');
-    const totals: Record<string, number | null> = { users: 0, products: 0, requests: 0, offers: 0, deals: 0, dau: null,
+    const totals: Record<string, number | null> = { users: 0, products: 0, requests: 0, offers: 0, deals: 0, completedDeals: 0, cancelledDeals: 0, dau: null,
       requestResponseRate: rates.rows[0].response === null ? null : Number(rates.rows[0].response),
       offerAcceptanceRate: rates.rows[0].acceptance === null ? null : Number(rates.rows[0].acceptance) };
     const f = funnel.rows[0];
     Object.assign(totals, { unansweredRequests: f.unanswered, answeredRequests: f.answered, requestsWithAcceptedOffer: f.accepted, meanOffers: f.mean_offers === null ? null : Number(f.mean_offers), medianOffers: f.median_offers === null ? null : Number(f.median_offers), firstOfferHours: null, requestsWithDeal: f.with_deal, requestsWithCompletedDeal: f.with_completed });
-    for (const row of series.rows) for (const id of ['users', 'products', 'requests', 'offers', 'deals']) totals[id] = (totals[id] ?? 0) + row[id];
+    for (const row of series.rows) for (const id of ['users', 'products', 'requests', 'offers', 'deals', 'completedDeals', 'cancelledDeals']) totals[id] = (totals[id] ?? 0) + row[id];
     const result: Dashboard = { period, metrics: metricDefinitions.map(def => ({ ...def, value: totals[def.id] })), series: series.rows, generatedAt: new Date().toISOString() };
     if (cache.size >= 32) cache.delete(cache.keys().next().value!);
     cache.set(key, { expires: Date.now() + 60_000, data: result });

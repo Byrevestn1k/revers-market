@@ -92,7 +92,10 @@ if (enabled) {
         const response = await request(app).get('/api/admin/dashboard?from=2001-02-01&to=2001-02-02').set('Cookie', cookies.analyst);
         expect(response.status).toBe(200);
         const values = Object.fromEntries(response.body.metrics.map((m: { id: string; value: number | null }) => [m.id, m.value]));
-        expect(values).toMatchObject({ requests: 2, offers: 3, deals: 2, products: 0, requestResponseRate: 50, offerAcceptanceRate: 100, unansweredRequests: 1, answeredRequests: 1, requestsWithAcceptedOffer: 1, meanOffers: 1, medianOffers: 1, firstOfferHours: null, requestsWithDeal: 1, requestsWithCompletedDeal: 1 });
+        expect(values).toMatchObject({ requests: 2, offers: 3, deals: 2, completedDeals: 1, cancelledDeals: 1, products: 0, requestResponseRate: 50, offerAcceptanceRate: 100, unansweredRequests: 1, answeredRequests: 1, requestsWithAcceptedOffer: 1, meanOffers: 1, medianOffers: 1, firstOfferHours: null, requestsWithDeal: 1, requestsWithCompletedDeal: 1 });
+        expect(response.body.series[0]).toMatchObject({ deals: 2, completedDeals: 1, cancelledDeals: 1 });
+        const csv = await request(app).get('/api/admin/analytics/dashboard.csv?from=2001-02-01&to=2001-02-02').set('Cookie', cookies.analyst);
+        expect(csv.text).toContain('"daily","completedDeals","","2001-02-01","1"');
         expect((await request(app).patch('/api/admin/products/00000000-0000-0000-0000-000000000000').set('Cookie', cookies.analyst).send({ status: 'active' })).status).toBe(404);
       } finally { await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]); }
     });
