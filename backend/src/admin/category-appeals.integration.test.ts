@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createHash, randomBytes } from 'node:crypto';
 const enabled = Boolean(process.env.ADMIN_TEST_DATABASE_URL && process.env.ADMIN_TEST_DATABASE_URL === process.env.DATABASE_URL && new URL(process.env.DATABASE_URL!).pathname === '/admin_part2_test');
@@ -62,11 +62,32 @@ if (enabled) {
       const audit = await pool.query("SELECT metadata FROM audit_logs WHERE entity_id=$1 AND action='admin.category_appeals.decision'", [appeal]);
       expect(audit.rowCount).toBe(1); expect(audit.rows[0].metadata).toMatchObject({ reason: 'review_completed', result: 'success' });
     });
+    it('rejects non-string statuses without changing data or logging private text', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await pool.query("UPDATE category_appeals SET description='secret-appeal-marker' WHERE id=$1", [failedAppeal]);
+        for (const status of [['resolved'], { value: 'resolved', private: 'secret-appeal-marker' }, null, 123, true]) {
+          const result = await patch('moderator', failedAppeal, { status, reason: 'review_completed', version: 0 });
+          expect(result.status).toBe(400);
+          expect(JSON.stringify(result.body)).not.toContain('secret-appeal-marker');
+        }
+        expect(JSON.stringify(log.mock.calls)).not.toContain('secret-appeal-marker');
+        expect((await pool.query('SELECT status,moderation_version FROM category_appeals WHERE id=$1', [failedAppeal])).rows[0]).toEqual({ status: 'open', moderation_version: 0 });
+        expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action='admin.category_appeals.decision'", [failedAppeal])).rows[0].n).toBe(0);
+      } finally { log.mockRestore(); }
+    });
     it('rolls back both states when audit insertion fails', async () => {
-      await pool.query("CREATE FUNCTION qa_reject_appeal_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='admin.category_appeals.decision' THEN RAISE EXCEPTION 'test audit failure'; END IF; RETURN NEW; END $$");
+      await pool.query("CREATE FUNCTION qa_reject_appeal_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='admin.category_appeals.decision' THEN RAISE EXCEPTION 'secret-appeal-marker'; END IF; RETURN NEW; END $$");
       await pool.query('CREATE TRIGGER qa_reject_appeal_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION qa_reject_appeal_audit()');
-      try { expect((await patch('moderator', failedAppeal, { status: 'resolved', reason: 'review_completed', version: 0 })).status).toBe(500); }
-      finally { await pool.query('DROP TRIGGER qa_reject_appeal_audit ON audit_logs'); await pool.query('DROP FUNCTION qa_reject_appeal_audit()'); }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await patch('moderator', failedAppeal, { status: 'resolved', reason: 'review_completed', version: 0 });
+        expect(result.status).toBe(500); expect(result.body.reference).toMatch(/^[0-9a-f-]{36}$/);
+        expect(JSON.stringify(result.body)).not.toContain('secret-appeal-marker');
+        expect(JSON.stringify(log.mock.calls)).not.toContain('secret-appeal-marker');
+        expect(JSON.stringify(log.mock.calls)).toContain('CATEGORY_APPEAL_UPDATE_FAILED');
+      }
+      finally { log.mockRestore(); await pool.query('DROP TRIGGER qa_reject_appeal_audit ON audit_logs'); await pool.query('DROP FUNCTION qa_reject_appeal_audit()'); }
       expect((await pool.query('SELECT status,moderation_version FROM category_appeals WHERE id=$1', [failedAppeal])).rows[0]).toEqual({ status: 'open', moderation_version: 0 });
       expect((await pool.query('SELECT status FROM category_block_decisions WHERE id=$1', [failedDecision])).rows[0].status).toBe('appealed');
     });

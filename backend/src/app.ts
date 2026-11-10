@@ -37,7 +37,9 @@ import { attributeDefinitions } from './category-attributes.js'
 import { createCategoryAppeal, listCategoryAppeals, updateCategoryAppeal } from './category-appeals.js'
 import { loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
 import { canReadListingPhoto } from './listing-photo-access.js'
-import { posix } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { posix, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 const mapService = new MapService()
 const thumbnailCache = new Map<string, { data: Buffer; expiresAt: number }>()
@@ -47,6 +49,20 @@ const thumbnailConcurrencyLimit = 8
 const thumbnailPendingLimit = 64
 let thumbnailsActive = 0
 const thumbnailWaiters: (() => void)[] = []
+const uploadsRoot = fileURLToPath(new URL('../uploads', import.meta.url))
+const uploadPath = /^\/(products|buy-requests|offers)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/([0-9a-z-]+))?\/(\d+)\.(jpg|png|webp|gif)$/i
+
+async function safeUploadFile(path: string): Promise<string | null> {
+    const match = uploadPath.exec(path)
+    if (!match) return null
+    // Canonical roots and segments are constructed here, never from a filesystem alias.
+    const root = await realpath(uploadsRoot)
+    const expected = resolve(root, match[1].toLowerCase(), match[2], ...(match[3] ? [match[3]] : []), `${match[4]}.${match[5]}`)
+    const actual = await realpath(expected)
+    const same = process.platform === 'win32' ? actual.toLowerCase() === expected.toLowerCase() : actual === expected
+    const info = await stat(actual)
+    return same && info.isFile() && info.nlink <= 1 ? actual : null
+}
 
 const renderThumbnail = async (file: string): Promise<Buffer> => {
     if (thumbnailsActive < thumbnailConcurrencyLimit) thumbnailsActive++
@@ -87,7 +103,8 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
         try {
             response.set('Cache-Control', 'no-store')
             if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
-            const file = join(fileURLToPath(new URL('../uploads', import.meta.url)), match[1], match[2], `${match[3]}.${match[4]}`)
+            const file = await safeUploadFile(path.slice('/uploads'.length))
+            if (!file) { response.status(404).end(); return }
             const cached = thumbnailCache.get(path)
             if (cached && cached.expiresAt > Date.now()) { response.type('image/webp').send(cached.data); return }
             let pending = thumbnailPending.get(path)
@@ -105,22 +122,33 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
             response.type('image/webp').send(thumbnail)
         } catch { response.status(404).end() }
     })
-    app.use('/uploads', (request, response, next) => {
+    // Express does not mount /uploads when its separator is percent-encoded;
+    // reject those aliases before the general frontend static middleware.
+    app.use((request, response, next) => {
         try {
             const normalized = posix.normalize(decodeURIComponent(request.path).replace(/\\/g, '/'))
-            if (/^\/(products|buy-requests)(\/|$)/i.test(normalized)) return readOnlyAuth(request, response, next)
+            if (/^\/uploads(?:\/|$)/i.test(normalized) && !/^\/uploads(?:\/|$)/i.test(request.path)) {
+                response.status(404).set('Cache-Control', 'no-store').end(); return
+            }
             next()
         } catch { response.status(404).set('Cache-Control', 'no-store').end() }
-    }, async (request, response, next) => {
+    })
+    const serveUpload = express.static(uploadsRoot, { fallthrough: false })
+    app.use('/uploads', (request, response, next) => {
+        // No unrecognised path reaches static or the later frontend fallback.
+        const match = uploadPath.exec(request.path)
+        if (!match || !['GET', 'HEAD'].includes(request.method)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+        if (match[1].toLowerCase() !== 'offers') return readOnlyAuth(request, response, next)
+        next()
+    }, async (request, response) => {
         try {
-            const decoded = decodeURIComponent(request.path).replace(/\\/g, '/')
-            const normalized = posix.normalize(decoded)
-            if (!/^\/(products|buy-requests)(\/|$)/i.test(normalized)) { next(); return }
-            response.set('Cache-Control', 'no-store')
-            if (!await canReadListingPhoto(`/uploads${normalized}`, request.authUser?.id)) { response.status(404).end(); return }
-            next()
-        } catch { response.status(404).set('Cache-Control', 'no-store').end() }
-    }, express.static(fileURLToPath(new URL('../uploads', import.meta.url))))
+            const match = uploadPath.exec(request.path)!
+            const protectedPhoto = match[1].toLowerCase() !== 'offers'
+            if (protectedPhoto) response.set('Cache-Control', 'no-store')
+            if ((protectedPhoto && !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id)) || !await safeUploadFile(request.path)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+            serveUpload(request, response, () => { if (!response.headersSent) response.status(404).set('Cache-Control', 'no-store').end() })
+        } catch { if (!response.headersSent) response.status(404).set('Cache-Control', 'no-store').end() }
+    })
     app.get('/api/share-avatar/:username', async (request, response, next) => {
         try {
             const bytes = await getShareAvatar(String(request.params.username), request)
@@ -263,7 +291,21 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
     }))
     app.post('/api/category-appeals', requireAuth, withResult((request) => createCategoryAppeal(request.authUser!, request.body ?? {})))
     app.get('/api/moderation/category-appeals', requireAuth, loadAdminAccess, requirePermission('moderation.read'), withResult(() => listCategoryAppeals()))
-    app.patch('/api/moderation/category-appeals/:id', requireAuth, loadAdminAccess, requirePermission('moderation.decide'), mutationProtection, withResult((request) => updateCategoryAppeal(request.authUser!, String(request.params.id), request.body ?? {})))
+    app.patch('/api/moderation/category-appeals/:id', requireAuth, loadAdminAccess, requirePermission('moderation.decide'), mutationProtection, async (request, response) => {
+        try {
+            const result = await updateCategoryAppeal(request.authUser!, String(request.params.id), request.body ?? {})
+            response.status(result.status).json(result.body)
+        } catch {
+            const reference = randomUUID()
+            console.error('[category-appeals]', { code: 'CATEGORY_APPEAL_UPDATE_FAILED', reference })
+            response.status(500).json({ error: 'INTERNAL_ERROR', reference })
+        }
+    })
+    app.use('/api/moderation/category-appeals', (_error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+        const reference = randomUUID()
+        console.error('[category-appeals]', { code: 'CATEGORY_APPEAL_REQUEST_FAILED', reference })
+        response.status(500).json({ error: 'INTERNAL_ERROR', reference })
+    })
 
     app.get('/api/settlements', (request, response) => {
         if (request.query.mode === 'regions') { response.json(listSettlementRegions()); return }

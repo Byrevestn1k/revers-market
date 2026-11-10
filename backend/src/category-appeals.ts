@@ -41,7 +41,7 @@ export async function listCategoryAppeals() {
 
 export async function updateCategoryAppeal(user: AuthUser, id: string, input: Record<string, unknown>) {
   const { status, reason, version } = input;
-  if (!isUuid(id) || !['under_review', 'resolved', 'dismissed'].includes(String(status)) || typeof reason !== 'string' || !decisionReasons.includes(reason as typeof decisionReasons[number]) || !Number.isInteger(version) || (version as number) < 0) return { status: 400, body: { error: 'VALIDATION_ERROR' } };
+  if (!isUuid(id) || typeof status !== 'string' || !['under_review', 'resolved', 'dismissed'].includes(status) || typeof reason !== 'string' || !decisionReasons.includes(reason as typeof decisionReasons[number]) || !Number.isInteger(version) || (version as number) < 0) return { status: 400, body: { error: 'VALIDATION_ERROR' } };
   const client = await pool.connect();
   let committed = false;
   try {
