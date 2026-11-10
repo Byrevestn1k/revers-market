@@ -70,10 +70,13 @@ const base = 'http://127.0.0.1:5178';
     await page.getByRole('button', { name: 'Приховати', exact: true }).click();
     let conflictDialog = page.locator('dialog[open]'); await conflictDialog.getByLabel('Причина рішення').selectOption('policy_violation'); await conflictDialog.getByRole('button', { name: 'Перевірити рішення' }).click();
     const current = await (await page.request.get(`${base}/api/admin/products/${product}`)).json();
-    const concurrent = await page.request.post(`${base}/api/admin/products/${product}/actions`, { headers: { Origin: base, 'X-Admin-Action': '1' }, data: { action: 'restore', reason: 'review_completed', version: current.data.version, requestKey: randomUUID() } }); assert.equal(concurrent.status(), 200);
+    const concurrent = await page.request.post(`${base}/api/admin/products/${product}/actions`, { headers: { Origin: base, 'X-Admin-Action': '1' }, data: { action: 'hide', reason: 'policy_violation', version: current.data.version, requestKey: randomUUID() } }); assert.equal(concurrent.status(), 200);
     const conflict = page.waitForResponse(r => r.url().includes('/actions') && r.request().method() === 'POST');
     await conflictDialog.getByRole('button', { name: 'Підтвердити', exact: true }).click(); assert.equal((await conflict).status(), 409);
     await page.getByText('Дані змінилися. Перевірте актуальний стан перед повторною дією.').first().waitFor();
+    await page.getByText('Товар не знайдено або він недоступний.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Запропонувати угоду', exact: true }).count(), 0);
+    await act('Відновити');
     await page.goto(`${base}/profiles/qa4_target_${suffix}`); await page.getByText('Адміністрування', { exact: true }).click();
     await act('Тимчасово заблокувати', true); await act('Розблокувати');
     const checks = await pool.query(`SELECT (SELECT status FROM products WHERE id=$1) AS product_status,
@@ -84,7 +87,7 @@ const base = 'http://127.0.0.1:5178';
     assert.deepEqual(checks.rows[0], { product_status: 'active', product_hidden: false, request_status: 'open', request_hidden: false, restricted: null });
     const ownerId = (await pool.query("SELECT id FROM users WHERE username_normalized='alex'")).rows[0].id;
     const audit = await pool.query("SELECT action,actor_id,metadata->>'reason' AS reason,metadata->>'result' AS result FROM audit_logs WHERE entity_id=ANY($1::uuid[]) AND action LIKE 'admin.%'", [[product, buyRequest, ids[0]]]);
-    assert.equal(audit.rows.length, 9);
+    assert.equal(audit.rows.length, 10);
     for (const action of ['admin.products.hide','admin.products.restore','admin.requests.hide','admin.requests.restore','admin.users.restrict','admin.users.unrestrict']) {
       const entry = audit.rows.find(row => row.action === action); assert.ok(entry, action); assert.equal(entry.actor_id, ownerId); assert.equal(entry.result, 'success'); assert.ok(entry.reason);
     }

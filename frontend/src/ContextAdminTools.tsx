@@ -68,7 +68,7 @@ export default function ContextAdminTools({ resource, id, signedIn, onUpdated }:
     } catch (caught) {
       const problem = caught as Error & { status?: number; code?: string };
       setConfirm(false);
-      if (problem.status === 409) { pending.current = null; setAction(''); await refresh(); setError('Дані змінилися. Перевірте актуальний стан перед повторною дією.'); return; }
+      if (problem.status === 409) { pending.current = null; setAction(''); await refresh(); onUpdated?.(); setError('Дані змінилися. Перевірте актуальний стан перед повторною дією.'); return; }
       setError(problem.message);
       if (problem.status === 401 || (problem.status === 403 && ['PERMISSION_DENIED', 'ADMIN_FORBIDDEN'].includes(problem.code ?? ''))) { setAccessLost(true); setSession(null); setAction(''); }
     } finally { setBusy(false); }
