@@ -21,7 +21,7 @@ export const metricDefinitions = [
   { id: 'requestsWithCompletedDeal', label: 'Запити із завершеною угодою', description: 'Запити періоду з принаймні однією завершеною угодою; часткове завершення не означає повного виконання запиту.' },
 ] as const;
 
-type Dashboard = { period: { from: string; to: string }; metrics: { id: string; label: string; description: string; value: number | null; unit?: string }[]; series: Record<string, unknown>[]; generatedAt: string };
+type Dashboard = { period: { from: string; to: string }; categoryId: string | null; metrics: { id: string; label: string; description: string; value: number | null; unit?: string }[]; series: Record<string, unknown>[]; generatedAt: string };
 const cache = new Map<string, { expires: number; data: Dashboard }>();
 
 export function parsePeriod(from: unknown, to: unknown) {
@@ -31,20 +31,22 @@ export function parsePeriod(from: unknown, to: unknown) {
   return { from: start.toISOString(), to: end.toISOString() };
 }
 
-export async function dashboard(period: { from: string; to: string }): Promise<Dashboard> {
-  const key = JSON.stringify(period);
+export async function dashboard(period: { from: string; to: string }, categoryId: string | null = null): Promise<Dashboard> {
+  const key = JSON.stringify([period, categoryId]);
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return cached.data;
   const db = await pool.connect();
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await db.query("SET LOCAL statement_timeout='5000ms'");
-    const series = await db.query(`WITH events AS (
+    const series = await db.query(`WITH RECURSIVE selected_categories AS (
+      SELECT id FROM categories WHERE id=$3::uuid UNION ALL SELECT c.id FROM categories c JOIN selected_categories s ON c.parent_id=s.id
+    ), events AS (
       SELECT created_at,'users' AS kind,NULL::text AS deal_status FROM users WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'products',NULL::text FROM products WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'requests',NULL::text FROM buy_requests WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'offers',NULL::text FROM offers WHERE created_at >= $1 AND created_at < $2
-      UNION ALL SELECT created_at,'deals',status::text FROM orders WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT created_at,'products',NULL::text FROM products WHERE created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR category_id IN (SELECT id FROM selected_categories))
+      UNION ALL SELECT created_at,'requests',NULL::text FROM buy_requests WHERE created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR category_id IN (SELECT id FROM selected_categories))
+      UNION ALL SELECT o.created_at,'offers',NULL::text FROM offers o JOIN buy_requests r ON r.id=o.buy_request_id WHERE o.created_at >= $1 AND o.created_at < $2 AND ($3::uuid IS NULL OR r.category_id IN (SELECT id FROM selected_categories))
+      UNION ALL SELECT d.created_at,'deals',d.status::text FROM orders d WHERE d.created_at >= $1 AND d.created_at < $2 AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM buy_requests r WHERE r.id=d.buy_request_id AND r.category_id IN (SELECT id FROM selected_categories)) OR (d.buy_request_id IS NULL AND EXISTS (SELECT 1 FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=d.id AND p.category_id IN (SELECT id FROM selected_categories))))
     ) SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS date,
       count(*) FILTER(WHERE kind='users')::int AS users,
       count(*) FILTER(WHERE kind='products')::int AS products,
@@ -53,14 +55,18 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
       count(*) FILTER(WHERE kind='deals')::int AS deals,
       count(*) FILTER(WHERE kind='deals' AND deal_status='completed')::int AS "completedDeals",
       count(*) FILTER(WHERE kind='deals' AND deal_status='cancelled')::int AS "cancelledDeals"
-      FROM events GROUP BY 1 ORDER BY 1`, [period.from, period.to]);
-    const rates = await db.query(`SELECT
+      FROM events GROUP BY 1 ORDER BY 1`, [period.from, period.to, categoryId]);
+    const rates = await db.query(`WITH RECURSIVE selected_categories AS (
+      SELECT id FROM categories WHERE id=$3::uuid UNION ALL SELECT c.id FROM categories c JOIN selected_categories s ON c.parent_id=s.id
+    ) SELECT
       (SELECT 100.0*count(*) FILTER(WHERE EXISTS(SELECT 1 FROM offers o WHERE o.buy_request_id=r.id AND o.status <> 'draft'))/NULLIF(count(*),0)
-        FROM buy_requests r WHERE r.created_at >= $1 AND r.created_at < $2) AS response,
-      (SELECT 100.0*count(*) FILTER(WHERE accepted_quantity > 0)/NULLIF(count(*),0)
-        FROM offers WHERE created_at >= $1 AND created_at < $2 AND status <> 'draft') AS acceptance`, [period.from, period.to]);
-    const funnel = await db.query(`WITH cohort AS (
-      SELECT id, created_at FROM buy_requests WHERE created_at >= $1 AND created_at < $2
+        FROM buy_requests r WHERE r.created_at >= $1 AND r.created_at < $2 AND ($3::uuid IS NULL OR r.category_id IN (SELECT id FROM selected_categories))) AS response,
+      (SELECT 100.0*count(*) FILTER(WHERE o.accepted_quantity > 0)/NULLIF(count(*),0)
+        FROM offers o JOIN buy_requests r ON r.id=o.buy_request_id WHERE o.created_at >= $1 AND o.created_at < $2 AND o.status <> 'draft' AND ($3::uuid IS NULL OR r.category_id IN (SELECT id FROM selected_categories))) AS acceptance`, [period.from, period.to, categoryId]);
+    const funnel = await db.query(`WITH RECURSIVE selected_categories AS (
+      SELECT id FROM categories WHERE id=$3::uuid UNION ALL SELECT c.id FROM categories c JOIN selected_categories s ON c.parent_id=s.id
+    ), cohort AS (
+      SELECT id, created_at FROM buy_requests WHERE created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR category_id IN (SELECT id FROM selected_categories))
     ), per_request AS (
       SELECT r.id, count(o.id)::int AS offer_count,
         count(o.id) FILTER (WHERE o.accepted_quantity > 0)::int AS accepted_count,
@@ -73,7 +79,7 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
       count(*) FILTER (WHERE accepted_count>0)::int AS accepted,
       avg(offer_count) AS mean_offers, percentile_cont(0.5) WITHIN GROUP (ORDER BY offer_count) AS median_offers,
       count(*) FILTER (WHERE has_deal)::int AS with_deal,
-      count(*) FILTER (WHERE has_completed)::int AS with_completed FROM per_request`, [period.from, period.to]);
+      count(*) FILTER (WHERE has_completed)::int AS with_completed FROM per_request`, [period.from, period.to, categoryId]);
     await db.query('COMMIT');
     const totals: Record<string, number | null> = { users: 0, products: 0, requests: 0, offers: 0, deals: 0, completedDeals: 0, cancelledDeals: 0, dau: null,
       requestResponseRate: rates.rows[0].response === null ? null : Number(rates.rows[0].response),
@@ -81,7 +87,7 @@ export async function dashboard(period: { from: string; to: string }): Promise<D
     const f = funnel.rows[0];
     Object.assign(totals, { unansweredRequests: f.unanswered, answeredRequests: f.answered, requestsWithAcceptedOffer: f.accepted, meanOffers: f.mean_offers === null ? null : Number(f.mean_offers), medianOffers: f.median_offers === null ? null : Number(f.median_offers), firstOfferHours: null, requestsWithDeal: f.with_deal, requestsWithCompletedDeal: f.with_completed });
     for (const row of series.rows) for (const id of ['users', 'products', 'requests', 'offers', 'deals', 'completedDeals', 'cancelledDeals']) totals[id] = (totals[id] ?? 0) + row[id];
-    const result: Dashboard = { period, metrics: metricDefinitions.map(def => ({ ...def, value: totals[def.id] })), series: series.rows, generatedAt: new Date().toISOString() };
+    const result: Dashboard = { period, categoryId, metrics: metricDefinitions.map(def => ({ ...def, label: def.id === 'users' && categoryId ? 'Нові реєстрації (усі категорії)' : def.label, description: def.id === 'users' && categoryId ? `${def.description} Фільтр категорії до реєстрацій не застосовується.` : def.description, value: totals[def.id] })), series: series.rows, generatedAt: new Date().toISOString() };
     if (cache.size >= 32) cache.delete(cache.keys().next().value!);
     cache.set(key, { expires: Date.now() + 60_000, data: result });
     return result;

@@ -24,13 +24,17 @@ export function adminRouter() {
   router.get('/dashboard', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD', message: 'Період має тривати від 1 мс до 93 днів' }); return; }
-    response.json(await dashboard(period));
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
+    response.json(await dashboard(period, categoryId ?? null));
   }));
   router.get('/analytics/dashboard.csv', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
     response.setHeader('Content-Disposition', 'attachment; filename="dashboard.csv"');
-    response.type('text/csv; charset=utf-8').send(dashboardCsv(await dashboard(period)));
+    response.type('text/csv; charset=utf-8').send(dashboardCsv(await dashboard(period, categoryId ?? null)));
   }));
   router.get('/analytics/categories', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
@@ -50,24 +54,32 @@ export function adminRouter() {
   router.get('/analytics/comparison', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period || !Number.isFinite(new Date(new Date(period.from).getTime() - (new Date(period.to).getTime() - new Date(period.from).getTime())).getTime())) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
-    response.json(await comparison(period));
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
+    response.json(await comparison(period, categoryId ?? null));
   }));
   router.get('/analytics/comparison.csv', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period || !Number.isFinite(new Date(new Date(period.from).getTime() - (new Date(period.to).getTime() - new Date(period.from).getTime())).getTime())) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
     response.setHeader('Content-Disposition', 'attachment; filename="comparison.csv"');
-    response.type('text/csv; charset=utf-8').send(comparisonCsv(await comparison(period)));
+    response.type('text/csv; charset=utf-8').send(comparisonCsv(await comparison(period, categoryId ?? null)));
   }));
   router.get('/analytics/subscriptions', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
-    response.json(await subscriptionAnalytics(period));
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
+    response.json(await subscriptionAnalytics(period, categoryId ?? null));
   }));
   router.get('/analytics/subscriptions.csv', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
     response.setHeader('Content-Disposition', 'attachment; filename="subscriptions.csv"');
-    response.type('text/csv; charset=utf-8').send(subscriptionCsv(await subscriptionAnalytics(period)));
+    response.type('text/csv; charset=utf-8').send(subscriptionCsv(await subscriptionAnalytics(period, categoryId ?? null)));
   }));
   for (const name of Object.keys(resources) as (keyof typeof resources)[]) {
     router.get(`/${name}`, requirePermission(resources[name].permission), handle(async (request, response) => {

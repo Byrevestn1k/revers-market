@@ -3,11 +3,11 @@ import { csvCell } from './category-csv.js';
 import { compareMetrics } from './comparison-math.js';
 
 type Period = { from: string; to: string };
-export async function comparison(period: Period) {
+export async function comparison(period: Period, categoryId: string | null = null) {
   const start = new Date(period.from).getTime(), end = new Date(period.to).getTime();
   const previousPeriod = { from: new Date(start - (end - start)).toISOString(), to: period.from };
-  const [current, previous] = await Promise.all([dashboard(period), dashboard(previousPeriod)]);
-  return { period, previousPeriod, currentGeneratedAt: current.generatedAt, previousGeneratedAt: previous.generatedAt,
+  const [current, previous] = await Promise.all([dashboard(period, categoryId), dashboard(previousPeriod, categoryId)]);
+  return { period, categoryId, previousPeriod, currentGeneratedAt: current.generatedAt, previousGeneratedAt: previous.generatedAt,
     metrics: compareMetrics(current.metrics, previous.metrics) };
 }
 export function comparisonCsv(report: Awaited<ReturnType<typeof comparison>>) {

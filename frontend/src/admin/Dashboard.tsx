@@ -7,10 +7,10 @@ import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import { adminDownload, adminRequest } from './api';
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
-type Report = { period: { from: string; to: string }; metrics: { id: string; label: string; value: number | null; unit?: string; description: string }[]; series: { date: string; users: number; products: number; requests: number; offers: number; deals: number }[]; generatedAt: string };
+type Report = { period: { from: string; to: string }; categoryId: string | null; metrics: { id: string; label: string; value: number | null; unit?: string; description: string }[]; series: { date: string; users: number; products: number; requests: number; offers: number; deals: number }[]; generatedAt: string };
 type CategoryRow = { category: string; products: number; requests: number; unanswered: number; answered: number; withDeal: number; sellers: number; responseRate: number | null; dealRate: number | null; daily: { date: string; products: number; requests: number }[] };
-type Comparison = { period: { from: string; to: string }; previousPeriod: { from: string; to: string }; metrics: { id: string; label: string; unit?: string; current: number | null; previous: number | null; change: number | null; percentChange: number | null }[] };
-type Subscriptions = { period: { from: string; to: string }; created: number; currentlyActive: number; generatedAt: string };
+type Comparison = { period: { from: string; to: string }; categoryId: string | null; previousPeriod: { from: string; to: string }; metrics: { id: string; label: string; unit?: string; current: number | null; previous: number | null; change: number | null; percentChange: number | null }[] };
+type Subscriptions = { period: { from: string; to: string }; categoryId: string | null; created: number; currentlyActive: number; generatedAt: string };
 const today = () => new Date().toISOString().slice(0, 10);
 const monthAgo = () => new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
 function Chart({ report, type }: { report: Report; type: 'line' | 'bar' }) {
@@ -59,7 +59,8 @@ export function Dashboard() {
     setError(''); setLoading(true); setReport(null); setCategories(null); setCategoryPeriod(null); setComparison(null); setSubscriptions(null);
     try {
       const query = new URLSearchParams({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z` });
-      if (section === 'categories') { if (categoryId) query.set('categoryId', categoryId); const data = await adminRequest<{ categories: CategoryRow[]; period: { from: string; to: string }; categoryId: string | null }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) { setCategories(data.categories); setCategoryPeriod({ ...data.period, ...(data.categoryId ? { categoryId: data.categoryId } : {}) }); } }
+      if (categoryId) query.set('categoryId', categoryId);
+      if (section === 'categories') { const data = await adminRequest<{ categories: CategoryRow[]; period: { from: string; to: string }; categoryId: string | null }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) { setCategories(data.categories); setCategoryPeriod({ ...data.period, ...(data.categoryId ? { categoryId: data.categoryId } : {}) }); } }
       else if (section === 'comparison') { const data = await adminRequest<Comparison>(`/api/admin/analytics/comparison?${query}`); if (current === requestId.current) setComparison(data); }
       else if (section === 'subscriptions') { const data = await adminRequest<Subscriptions>(`/api/admin/analytics/subscriptions?${query}`); if (current === requestId.current) setSubscriptions(data); }
       else { const data = await adminRequest<Report>(`/api/admin/dashboard?${query}`); if (current === requestId.current) setReport(data); }
@@ -67,11 +68,12 @@ export function Dashboard() {
     catch (e) { if (current === requestId.current) setError(e instanceof Error ? e.message : 'Помилка звіту'); }
     finally { if (current === requestId.current) setLoading(false); }
   }
-  async function exportReport(kind: 'dashboard' | 'categories' | 'comparison' | 'subscriptions', period: { from: string; to: string } | null) {
+  async function exportReport(kind: 'dashboard' | 'categories' | 'comparison' | 'subscriptions', period: { from: string; to: string } | null, filter: string | null = null) {
     if (!period) return;
     setError('');
     try {
-      const url = URL.createObjectURL(await adminDownload(`/api/admin/analytics/${kind}.csv?${new URLSearchParams(period)}`));
+      const query = new URLSearchParams(period); if (filter) query.set('categoryId', filter);
+      const url = URL.createObjectURL(await adminDownload(`/api/admin/analytics/${kind}.csv?${query}`));
       const link = document.createElement('a'); link.href = url; link.download = `${kind}.csv`; link.click();
       URL.revokeObjectURL(url);
     } catch (e) { setError(e instanceof Error ? e.message : 'Помилка експорту'); }
@@ -83,7 +85,7 @@ export function Dashboard() {
     {!canRead ? <Alert severity="info">Виберіть доступний розділ у меню. Перегляд статистики потребує окремого дозволу.</Alert> : <>
       <Box component="form" onSubmit={e => { e.preventDefault(); void load(); }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, my: 2 }}>
         <TextField label="Розділ" select value={section} onChange={e => setSection(e.target.value as 'dashboard' | 'categories' | 'comparison' | 'subscriptions')}><MenuItem value="dashboard">Головна</MenuItem><MenuItem value="categories">Категорії</MenuItem><MenuItem value="comparison">Порівняння</MenuItem><MenuItem value="subscriptions">Підписки</MenuItem></TextField>
-        {section === 'categories' && <TextField label="Категорія" select value={categoryId} onChange={e => { setCategoryId(e.target.value); setCategories(null); setCategoryPeriod(null); requestId.current += 1; setLoading(false); }} sx={{ minWidth: 200, maxWidth: '100%' }}><MenuItem value="">Усі категорії</MenuItem>{categoryOptions.map(category => <MenuItem key={category.id} value={category.id}>{category.path || category.name}</MenuItem>)}</TextField>}
+        <TextField label="Категорія" select value={categoryId} onChange={e => { setCategoryId(e.target.value); setReport(null); setCategories(null); setCategoryPeriod(null); setComparison(null); setSubscriptions(null); requestId.current += 1; setLoading(false); }} sx={{ minWidth: 200, maxWidth: '100%' }}><MenuItem value="">Усі категорії</MenuItem>{categoryOptions.map(category => <MenuItem key={category.id} value={category.id}>{category.path || category.name}</MenuItem>)}</TextField>
         <TextField label="Від (UTC, включно)" type="date" value={from} onChange={e => setFrom(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="До (UTC, не включно)" type="date" value={to} onChange={e => setTo(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <Button type="submit" variant="contained" disabled={loading}>Показати</Button>
@@ -101,20 +103,21 @@ export function Dashboard() {
         </Box>)}</CardContent></Card>}
       {comparison && <Card><CardContent><Typography variant="h6">Порівняння періодів</Typography>
         <Typography variant="body2">Попередній період: {comparison.previousPeriod.from.slice(0, 10)} — {comparison.previousPeriod.to.slice(0, 10)} (кінцева дата не входить). Поточні стани запитів можуть змінюватися після завершення періоду; два звіти можуть бути створені в різний час. Відсоткова зміна недоступна при нульовій базі. Для відсоткових KPI абсолютна зміна — у процентних пунктах.</Typography>
-        <Button onClick={() => void exportReport('comparison', comparison.period)}>Експортувати CSV</Button>
+        {comparison.categoryId && <Typography variant="body2">Реєстрації користувачів показано для всього майданчика: до них фільтр категорії не застосовується.</Typography>}
+        <Button onClick={() => void exportReport('comparison', comparison.period, comparison.categoryId)}>Експортувати CSV</Button>
         {comparison.metrics.map(m => <Box component="section" key={m.id} sx={{ borderTop: 1, borderColor: 'divider', py: 1, overflowWrap: 'anywhere' }}><Typography variant="subtitle1">{m.label}</Typography><Typography variant="body2">Зараз: {m.current?.toLocaleString('uk-UA', { maximumFractionDigits: 2 }) ?? 'немає даних'}; раніше: {m.previous?.toLocaleString('uk-UA', { maximumFractionDigits: 2 }) ?? 'немає даних'}; зміна: {m.change?.toLocaleString('uk-UA', { maximumFractionDigits: 2 }) ?? 'немає даних'}{m.change !== null && m.unit === '%' ? ' п.п.' : ''}; відносно: {m.percentChange === null ? 'немає даних' : `${m.percentChange.toLocaleString('uk-UA', { maximumFractionDigits: 2 })}%`}.</Typography></Box>)}
       </CardContent></Card>}
       {subscriptions && <Card><CardContent><Typography variant="h6">Підписки на попит</Typography>
         <Typography>Створено за період і збережено зараз: {subscriptions.created}</Typography>
         <Typography>З них активні зараз: {subscriptions.currentlyActive}</Typography>
         <Typography variant="body2">Видалені підписки не враховано. Активність — поточний стан, а не на кінець періоду. Даних про реальну доставку та ефективність сповіщень немає.</Typography>
-        <Button onClick={() => void exportReport('subscriptions', subscriptions.period)}>Експортувати CSV</Button>
+        <Button onClick={() => void exportReport('subscriptions', subscriptions.period, subscriptions.categoryId)}>Експортувати CSV</Button>
       </CardContent></Card>}
-      {report && <><Button onClick={() => void exportReport('dashboard', report.period)}>Експортувати CSV</Button><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 2 }}>
+      {report && <>{report.categoryId && <Alert severity="info">Реєстрації користувачів у картці та на графіку показані для всього майданчика; фільтр категорії до них не застосовується.</Alert>}<Button onClick={() => void exportReport('dashboard', report.period, report.categoryId)}>Експортувати CSV</Button><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 2 }}>
         {report.metrics.map(metric => <Card key={metric.id}><CardContent><Typography color="text.secondary">{metric.label}</Typography><Typography variant="h4">{metric.value === null ? 'Даних поки немає' : `${metric.value.toLocaleString('uk-UA')}${metric.unit ? ` ${metric.unit}` : ''}`}</Typography><Typography variant="body2" sx={{ mt: 1 }}>{metric.description.replace('accepted_quantity > 0', 'прийнятою кількістю понад 0').replace('last_seen_at не є історією активності', 'час останнього відвідування не є історією активності')}</Typography></CardContent></Card>)}
       </Box><Funnel report={report} /><Card sx={{ mt: 2 }}><CardContent><Typography variant="h6">Створені записи за днями (UTC)</Typography>{report.series.length ? <Chart report={report} type={chartType} /> : <Typography>Даних поки немає</Typography>}</CardContent></Card>
       <Typography variant="body2" sx={{ my: 2 }}>Оновлено: {new Date(report.generatedAt).toLocaleString('uk-UA')}. Дані відображають наявні записи; історія видалених записів не відновлюється.</Typography></>}
-      <Alert severity="info">Даних для DAU, WAU, MAU, утримання, пошуків і переглядів карти немає. Географічний звіт недоступний до перевірки захисту малих груп і комбінацій фільтрів.</Alert>
+      <Alert severity="info">Повне та часткове виконання запитів поки недоступне: у частині старих угод не збережено достовірну кількість або одиницю. Даних для DAU, WAU, MAU, утримання, пошуків і переглядів карти немає. Географічний звіт недоступний до перевірки захисту малих груп і комбінацій фільтрів.</Alert>
     </>}
   </Box>;
 }
