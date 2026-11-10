@@ -8,7 +8,7 @@ import { constants, existsSync, readFileSync } from 'node:fs'
 import { getShareAvatar, getSharePayload, injectShareMetadata, type ShareType } from './share.js'
 import sharp from 'sharp'
 import { PhotoValidationError } from './photo-storage.js'
-import { checkDatabase } from './db/client.js'
+import { checkDatabase, pool } from './db/client.js'
 import { confirmEmail, login, logout, optionalAuth, readOnlyAuth, register, resendVerification, requireAuth, requestSessionHash } from './auth.js'
 import { pushConfig, savePushSubscription, deletePushSubscription, pushSubscriptionStatus, pushBindingStatus } from './web-push-service.js'
 import { confirmEmailCode, sendEmailCode } from './email-verification.js'
@@ -35,7 +35,7 @@ import { createSearchRateLimiter } from './search-rate-limit.js'
 import { assessCategory, createCategoryRecommendationRateLimit } from './category-recommendation.js'
 import { attributeDefinitions } from './category-attributes.js'
 import { createCategoryAppeal, listCategoryAppeals, updateCategoryAppeal } from './category-appeals.js'
-import { loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
+import { getAdminAccess, loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
 import { canReadListingPhoto } from './listing-photo-access.js'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, posix, resolve } from 'node:path'
@@ -227,12 +227,22 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
             const type: ShareType = request.path.startsWith('/products/') ? 'product' : request.path.startsWith('/buy-requests/') ? 'buy_request' : request.query.review ? 'review' : 'profile'
             const payload = await getSharePayload(type, String(request.params.id), request, typeof request.query.review === 'string' ? request.query.review : undefined)
             let ownerAccess = false
+            let adminAccess = false
             const id = String(request.params.id)
             if (!payload && request.authUser && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
                 if (type === 'product') { const result = await getProduct(id, request.authUser); ownerAccess = 'product' in result.body && result.body.product?.owner.id === request.authUser.id }
                 if (type === 'buy_request') { const result = await getBuyRequest(id, request.authUser); ownerAccess = 'buyRequest' in result.body && result.body.buyRequest?.buyer?.id === request.authUser.id }
+                if (!ownerAccess && (type === 'product' || type === 'buy_request')) {
+                    const access = await getAdminAccess(request.authUser.id)
+                    const permission = type === 'product' ? 'products.read' : 'requests.read'
+                    if (access.permissions.includes('admin.access') && access.permissions.includes(permission)) {
+                        const table = type === 'product' ? 'products' : 'buy_requests'
+                        const found = await pool.query(`SELECT 1 FROM ${table} WHERE id=$1 AND moderation_hidden`, [id])
+                        adminAccess = Boolean(found.rowCount)
+                    }
+                }
             }
-            if (!payload && !ownerAccess) { response.status(404).set('Cache-Control', 'no-store').type('html').send('<!doctype html><html lang="uk"><meta charset="utf-8"><title>Сторінка недоступна — ДещоТреба</title><p>Сторінка недоступна або більше не публічна.</p><a href="/">На головну</a></html>'); return }
+            if (!payload && !ownerAccess && !adminAccess) { response.status(404).set('Cache-Control', 'no-store').type('html').send('<!doctype html><html lang="uk"><meta charset="utf-8"><title>Сторінка недоступна — ДещоТреба</title><p>Сторінка недоступна або більше не публічна.</p><a href="/">На головну</a></html>'); return }
             const isBuilt = import.meta.url.includes('/dist/') && existsSync(join(builtRoot, 'index.html'))
             const index = isBuilt ? join(builtRoot, 'index.html') : join(frontendRoot, 'index.html')
             let html = readFileSync(index, 'utf8')
