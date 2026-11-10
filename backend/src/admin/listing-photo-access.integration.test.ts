@@ -54,6 +54,9 @@ if (enabled) {
         const original = await request(app).get(photo.url); expect(original.status).toBe(200); expect(original.headers['cache-control']).toMatch(/no-store/);
         etags[photo.url] = original.headers.etag;
         expect((await request(app).get(photo.url).set('Range','bytes=0-2')).status).toBe(206);
+        const outOfRange = await request(app).get(photo.url).set('Range','bytes=999999-1000000');
+        expect(outOfRange.status).toBe(416); expect(outOfRange.headers['content-range']).toMatch(/^bytes \*\//);
+        expect((await request(app).get(photo.url).set('If-None-Match',original.headers.etag)).status).toBe(304);
         const thumbnail = await request(app).get('/api/photo-thumbnail').query({path:photo.url}); expect(thumbnail.status).toBe(200); expect(thumbnail.headers['cache-control']).toMatch(/no-store/);
         thumbnailEtags[photo.url] = thumbnail.headers.etag;
       }
