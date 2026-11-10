@@ -19,7 +19,6 @@ export async function applyOperation(name: keyof typeof operations, request: Req
   const { action, reason, version, requestKey, until } = request.body ?? {};
   if (!uuid(id) || !uuid(requestKey) || !Number.isInteger(version) || version < 0 || !config.actions.some(a => a === action) || !decisionReasons.some(r => r === reason)) return failure(400, 'INVALID_DECISION');
   const expiry = action === 'restrict' && typeof until === 'string' ? new Date(until) : null;
-  if (action === 'restrict' && (!expiry || !Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now() || expiry.getTime() > Date.now() + 30 * 86400000)) return failure(400, 'INVALID_RESTRICTION_EXPIRY');
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
@@ -29,11 +28,12 @@ export async function applyOperation(name: keyof typeof operations, request: Req
     const active = await db.query('SELECT 1 FROM users WHERE id=$1 AND (restricted_until IS NULL OR restricted_until<=now())', [actor]);
     if (!active.rowCount || !access.permissions.includes('admin.access') || !access.permissions.includes(config.permission)) { await db.query('ROLLBACK'); return failure(403, 'PERMISSION_DENIED'); }
     const previous = await db.query("SELECT entity_id,entity_type,metadata FROM audit_logs WHERE actor_id=$1 AND metadata->>'requestKey'=$2 AND action LIKE 'admin.%'", [actor, requestKey]);
-    const fingerprint = JSON.stringify({ name, id, action, reason, version, until: expiry?.toISOString() ?? null });
+    const fingerprint = JSON.stringify({ name, id, action, reason, version, until: expiry && Number.isFinite(expiry.getTime()) ? expiry.toISOString() : null });
     if (previous.rowCount) {
       await db.query('ROLLBACK');
       return previous.rows[0].metadata.fingerprint === fingerprint ? { status: 200, body: { data: previous.rows[0].metadata.response } } : failure(409, 'REQUEST_KEY_REUSED');
     }
+    if (action === 'restrict' && (!expiry || !Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now() || expiry.getTime() > Date.now() + 30 * 86400000)) { await db.query('ROLLBACK'); return failure(400, 'INVALID_RESTRICTION_EXPIRY'); }
     const found = await db.query(`SELECT moderation_version,${name === 'users' ? 'restricted_until' : name === 'moderation' ? 'status' : 'moderation_hidden'} FROM ${config.table} WHERE id=$1 FOR UPDATE`, [id]);
     if (!found.rowCount) { await db.query('ROLLBACK'); return failure(404, 'OBJECT_NOT_FOUND'); }
     const before = found.rows[0];

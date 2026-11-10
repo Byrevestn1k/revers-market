@@ -27,7 +27,7 @@ export async function changeGrant(request: Request, revoke = false) {
       if (grant.user_id === actor || grant.role_id === 'super_admin') { await db.query('ROLLBACK'); return { status: 403, body: { error: 'PROTECTED_GRANT' } }; }
       await db.query('UPDATE admin_user_roles SET revoked_at=now() WHERE id=$1', [id]);
     } else {
-      if (userId === actor) { await db.query('ROLLBACK'); return { status: 403, body: { error: 'SELF_GRANT_FORBIDDEN' } }; }
+      if (userId.toLowerCase() === actor.toLowerCase()) { await db.query('ROLLBACK'); return { status: 403, body: { error: 'SELF_GRANT_FORBIDDEN' } }; }
       const role = await db.query('SELECT id FROM admin_roles WHERE id=$1', [roleId]);
       const target = await db.query('SELECT id FROM users WHERE id=$1', [userId]);
       if (!role.rowCount || !target.rowCount) { await db.query('ROLLBACK'); return { status: 404, body: { error: 'GRANT_TARGET_NOT_FOUND' } }; }

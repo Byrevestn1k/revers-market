@@ -4,7 +4,7 @@ import cors from 'cors'
 import express from 'express'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { constants, existsSync, readFileSync } from 'node:fs'
 import { getShareAvatar, getSharePayload, injectShareMetadata, type ShareType } from './share.js'
 import sharp from 'sharp'
 import { PhotoValidationError } from './photo-storage.js'
@@ -35,6 +35,11 @@ import { createSearchRateLimiter } from './search-rate-limit.js'
 import { assessCategory, createCategoryRecommendationRateLimit } from './category-recommendation.js'
 import { attributeDefinitions } from './category-attributes.js'
 import { createCategoryAppeal, listCategoryAppeals, updateCategoryAppeal } from './category-appeals.js'
+import { loadAdminAccess, mutationProtection, requirePermission } from './admin/access.js'
+import { canReadListingPhoto } from './listing-photo-access.js'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { basename, dirname, posix, resolve } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 
 const mapService = new MapService()
 const thumbnailCache = new Map<string, { data: Buffer; expiresAt: number }>()
@@ -44,8 +49,50 @@ const thumbnailConcurrencyLimit = 8
 const thumbnailPendingLimit = 64
 let thumbnailsActive = 0
 const thumbnailWaiters: (() => void)[] = []
+const defaultUploadsRoot = fileURLToPath(new URL('../uploads', import.meta.url))
+const uploadPath = /^\/(products|buy-requests|offers)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/([0-9a-z-]+))?\/(\d+)\.(jpg|png|webp|gif)$/
 
-const renderThumbnail = async (file: string): Promise<Buffer> => {
+async function hasPlainEntries(root: string, parts: string[]): Promise<boolean> {
+    let parent = dirname(root)
+    for (const [index, name] of [basename(root), ...parts].entries()) {
+        const entry = (await readdir(parent, { withFileTypes: true })).find(item => item.name === name)
+        const isFile = index === parts.length
+        if (!entry || entry.isSymbolicLink() || (isFile ? !entry.isFile() : !entry.isDirectory())) return false
+        parent = resolve(parent, name)
+    }
+    return true
+}
+
+async function safeUploadFile(path: string, uploadsRoot: string): Promise<Buffer | null> {
+    const match = uploadPath.exec(path)
+    if (!match) return null
+    const configuredRoot = resolve(uploadsRoot)
+    const parts = [match[1], match[2], ...(match[3] ? [match[3]] : []), `${match[4]}.${match[5]}`]
+    if (!await hasPlainEntries(configuredRoot, parts)) return null
+    const rootBefore = await lstat(configuredRoot, { bigint: true })
+    if (!rootBefore.isDirectory() || rootBefore.isSymbolicLink() || rootBefore.ino === 0n) return null
+    const root = await realpath(configuredRoot)
+    if (root !== configuredRoot) return null
+    const paths = parts.map((_, index) => resolve(root, ...parts.slice(0, index + 1)))
+    const before = await Promise.all(paths.map(path => lstat(path, { bigint: true })))
+    if (before.some((entry, i) => entry.isSymbolicLink() || entry.ino === 0n || (i < before.length - 1 ? !entry.isDirectory() : !entry.isFile() || entry.nlink !== 1n))) return null
+    const expected = paths[paths.length - 1]
+    if (await realpath(expected) !== expected) return null
+    const handle = await open(expected, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+        const initial = await handle.stat({ bigint: true }), last = before[before.length - 1]
+        if (!initial.isFile() || initial.nlink !== 1n || initial.dev !== last.dev || initial.ino !== last.ino) return null
+        const bytes = await handle.readFile()
+        const after = await handle.stat({ bigint: true })
+        if (after.dev !== initial.dev || after.ino !== initial.ino || after.nlink !== 1n || after.size !== initial.size || after.mtimeNs !== initial.mtimeNs || after.ctimeNs !== initial.ctimeNs) return null
+        const current = await Promise.all(paths.map(path => lstat(path, { bigint: true })))
+        const rootAfter = await lstat(configuredRoot, { bigint: true })
+        if (rootAfter.isSymbolicLink() || rootAfter.dev !== rootBefore.dev || rootAfter.ino !== rootBefore.ino || await realpath(configuredRoot) !== root || current.some((entry, i) => entry.isSymbolicLink() || entry.dev !== before[i].dev || entry.ino !== before[i].ino) || await realpath(expected) !== expected || !await hasPlainEntries(configuredRoot, parts)) return null
+        return bytes
+    } finally { await handle.close() }
+}
+
+const renderThumbnail = async (file: Buffer): Promise<Buffer> => {
     if (thumbnailsActive < thumbnailConcurrencyLimit) thumbnailsActive++
     else await new Promise<void>(resolve => thumbnailWaiters.push(resolve))
     try {
@@ -55,6 +102,24 @@ const renderThumbnail = async (file: string): Promise<Buffer> => {
         if (next) next()
         else thumbnailsActive--
     }
+}
+
+function sendPhoto(request: express.Request, response: express.Response, bytes: Buffer, mime: string) {
+    const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
+    response.type(mime).set({ ETag: etag, 'Accept-Ranges': 'bytes' })
+    if (request.fresh) { response.status(304).end(); return }
+    const header = request.get('Range'), ifRange = request.get('If-Range')
+    const range = header && (!ifRange || ifRange === etag) ? /^bytes=(\d*)-(\d*)$/.exec(header) : null
+    if (range && (range[1] || range[2])) {
+        const length = bytes.length
+        const start = range[1] ? Number(range[1]) : Math.max(0, length - Number(range[2]))
+        const end = range[1] ? (range[2] ? Math.min(Number(range[2]), length - 1) : length - 1) : length - 1
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= length || start > end || (!range[1] && Number(range[2]) === 0)) {
+            response.status(416).set('Content-Range', `bytes */${length}`).end(); return
+        }
+        response.status(206).set('Content-Range', `bytes ${start}-${end}/${length}`).send(bytes.subarray(start, end + 1)); return
+    }
+    response.send(bytes)
 }
 
 type HandlerResult = { status: number; body?: unknown }
@@ -69,36 +134,74 @@ const withResult = (handler: RequestHandler) =>
         } catch (error) { next(error) }
     }
 
-export const createApp = (options: { providerExchange?: typeof exchangeProfile } = {}) => {
+export const createApp = (options: { providerExchange?: typeof exchangeProfile; uploadsRoot?: string } = {}) => {
     const app = express()
+    const uploadsRoot = options.uploadsRoot ?? defaultUploadsRoot
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173'
     const allowedFrontendUrls = [...new Set([frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5174', 'http://127.0.0.1:5174'])]
 
     app.use(cors({ origin: allowedFrontendUrls, credentials: true }))
     app.use(['/api/buy-requests', '/api/products'], express.json({ limit: '56mb' }))
     app.use(express.json({ limit: '8mb' }))
-    app.get('/api/photo-thumbnail', async (request, response) => {
+    app.get('/api/photo-thumbnail', readOnlyAuth, async (request, response) => {
         const path = typeof request.query.path === 'string' ? request.query.path : ''
         const match = path.match(/^\/uploads\/(products|buy-requests)\/([0-9a-f-]{36}(?:\/[0-9a-f-]{36})?)\/(\d+)\.(jpg|png|webp|gif)$/i)
         if (!match) { response.status(404).end(); return }
         try {
-            const file = join(fileURLToPath(new URL('../uploads', import.meta.url)), match[1], match[2], `${match[3]}.${match[4]}`)
-            const cached = thumbnailCache.get(path)
-            if (cached && cached.expiresAt > Date.now()) { response.set('Cache-Control', 'public, max-age=3600').type('image/webp').send(cached.data); return }
-            let pending = thumbnailPending.get(path)
+            response.set('Cache-Control', 'no-store')
+            if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
+            const file = await safeUploadFile(path.slice('/uploads'.length), uploadsRoot)
+            if (!file) { response.status(404).end(); return }
+            const cacheKey = `${uploadsRoot}:${path}:${createHash('sha256').update(file).digest('hex')}`
+            const cached = thumbnailCache.get(cacheKey)
+            if (cached && cached.expiresAt > Date.now()) {
+                if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
+                sendPhoto(request, response, cached.data, 'image/webp'); return
+            }
+            let pending = thumbnailPending.get(cacheKey)
             if (!pending) {
                 if (thumbnailPending.size >= thumbnailPendingLimit) { response.status(503).set('Retry-After', '1').end(); return }
                 pending = renderThumbnail(file)
-                thumbnailPending.set(path, pending)
+                thumbnailPending.set(cacheKey, pending)
             }
             let thumbnail: Buffer
-            try { thumbnail = await pending } finally { if (thumbnailPending.get(path) === pending) thumbnailPending.delete(path) }
+            try { thumbnail = await pending } finally { if (thumbnailPending.get(cacheKey) === pending) thumbnailPending.delete(cacheKey) }
+            // Visibility may change while a thumbnail is being rendered.
+            if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
             if (thumbnailCache.size >= thumbnailCacheLimit) thumbnailCache.delete(thumbnailCache.keys().next().value!)
-            thumbnailCache.set(path, { data: thumbnail, expiresAt: Date.now() + 3600_000 })
-            response.set('Cache-Control', 'public, max-age=3600').type('image/webp').send(thumbnail)
+            thumbnailCache.set(cacheKey, { data: thumbnail, expiresAt: Date.now() + 3600_000 })
+            sendPhoto(request, response, thumbnail, 'image/webp')
         } catch { response.status(404).end() }
     })
-    app.use('/uploads', express.static(fileURLToPath(new URL('../uploads', import.meta.url))))
+    // Express does not mount /uploads when its separator is percent-encoded;
+    // reject those aliases before the general frontend static middleware.
+    app.use((request, response, next) => {
+        try {
+            const normalized = posix.normalize(decodeURIComponent(request.path).replace(/\\/g, '/'))
+            if (/^\/uploads(?:\/|$)/i.test(normalized) && !/^\/uploads(?:\/|$)/i.test(request.path)) {
+                response.status(404).set('Cache-Control', 'no-store').end(); return
+            }
+            next()
+        } catch { response.status(404).set('Cache-Control', 'no-store').end() }
+    })
+    app.use('/uploads', (request, response, next) => {
+        // No unrecognised path reaches static or the later frontend fallback.
+        const match = uploadPath.exec(request.path)
+        if (!match || !['GET', 'HEAD'].includes(request.method)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+        if (match[1].toLowerCase() !== 'offers') return readOnlyAuth(request, response, next)
+        next()
+    }, async (request, response) => {
+        try {
+            const match = uploadPath.exec(request.path)!
+            const protectedPhoto = match[1].toLowerCase() !== 'offers'
+            if (protectedPhoto) response.set('Cache-Control', 'no-store')
+            if (protectedPhoto && !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+            const bytes = await safeUploadFile(request.path, uploadsRoot)
+            if (!bytes || (protectedPhoto && !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id))) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+            const ext = match[5] === 'jpg' ? 'jpeg' : match[5]
+            sendPhoto(request, response, bytes, `image/${ext}`)
+        } catch { if (!response.headersSent) response.status(404).set('Cache-Control', 'no-store').end() }
+    })
     app.get('/api/share-avatar/:username', async (request, response, next) => {
         try {
             const bytes = await getShareAvatar(String(request.params.username), request)
@@ -240,8 +343,22 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
         return { status: 200, body: await assessCategory({ title, description, categoryId, unit, attributeHints }) }
     }))
     app.post('/api/category-appeals', requireAuth, withResult((request) => createCategoryAppeal(request.authUser!, request.body ?? {})))
-    app.get('/api/moderation/category-appeals', requireAuth, withResult((request) => listCategoryAppeals(request.authUser!)))
-    app.patch('/api/moderation/category-appeals/:id', requireAuth, withResult((request) => updateCategoryAppeal(request.authUser!, String(request.params.id), request.body?.status)))
+    app.get('/api/moderation/category-appeals', requireAuth, loadAdminAccess, requirePermission('moderation.read'), withResult(() => listCategoryAppeals()))
+    app.patch('/api/moderation/category-appeals/:id', requireAuth, loadAdminAccess, requirePermission('moderation.decide'), mutationProtection, async (request, response) => {
+        try {
+            const result = await updateCategoryAppeal(request.authUser!, String(request.params.id), request.body ?? {})
+            response.status(result.status).json(result.body)
+        } catch {
+            const reference = randomUUID()
+            console.error('[category-appeals]', { code: 'CATEGORY_APPEAL_UPDATE_FAILED', reference })
+            response.status(500).json({ error: 'INTERNAL_ERROR', reference })
+        }
+    })
+    app.use('/api/moderation/category-appeals', (_error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+        const reference = randomUUID()
+        console.error('[category-appeals]', { code: 'CATEGORY_APPEAL_REQUEST_FAILED', reference })
+        response.status(500).json({ error: 'INTERNAL_ERROR', reference })
+    })
 
     app.get('/api/settlements', (request, response) => {
         if (request.query.mode === 'regions') { response.json(listSettlementRegions()); return }

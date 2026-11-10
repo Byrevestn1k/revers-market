@@ -546,10 +546,10 @@ export const acceptOffer = async (user: AuthUser, offerId: string, input: Record
         const linked = (await client.query('SELECT buy_request_id FROM offers WHERE id = $1', [offerId])).rows[0]
         if (!linked) { await client.query('ROLLBACK'); return { status: 404, body: { error: 'OFFER_NOT_FOUND' } } }
         const request = await client.query('SELECT * FROM buy_requests WHERE id = $1 FOR UPDATE', [linked.buy_request_id])
+        if (!request.rowCount || request.rows[0].buyer_id !== user.id) { await client.query('ROLLBACK'); return { status: 403, body: { error: 'FORBIDDEN' } } }
         if (request.rows[0]?.moderation_hidden) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'LISTING_HIDDEN' } } }
         const offer = await client.query('SELECT o.*, o.xmin::text AS revision, u.username AS seller_username FROM offers o JOIN users u ON u.id = o.seller_id WHERE o.id = $1 FOR UPDATE OF o', [offerId])
         if (!offer.rowCount) { await client.query('ROLLBACK'); return { status: 404, body: { error: 'OFFER_NOT_FOUND' } } }
-        if (!request.rowCount || request.rows[0].buyer_id !== user.id) { await client.query('ROLLBACK'); return { status: 403, body: { error: 'FORBIDDEN' } } }
         const row = offer.rows[0]
         if (input.selectionKey) {
             const previous = (await client.query('SELECT id, offer_id, quantity, subtotal, status FROM orders WHERE buyer_id = $1 AND selection_key = $2', [user.id, input.selectionKey])).rows[0]
