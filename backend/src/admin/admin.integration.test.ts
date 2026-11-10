@@ -129,6 +129,20 @@ if (enabled) {
         expect(csv.headers['content-type']).toMatch(/text\/csv/);
         expect(csv.text).toContain('"1","2","1","1","1","1","50","50"');
         expect(csv.text).not.toContain('private-category-marker');
+        const filteredPath = `${path}&categoryId=${category}`;
+        expect((await request(app).get(filteredPath).set('Cookie', cookies.moderator)).status).toBe(403);
+        const filtered = await request(app).get(filteredPath).set('Cookie', cookies.analyst);
+        expect(filtered.status).toBe(200);
+        expect(filtered.body.categoryId).toBe(category);
+        expect(filtered.body.categories[0]).toMatchObject({ products: 1, requests: 2, answered: 1, unanswered: 1, withDeal: 1, sellers: 1 });
+        const root = (await pool.query('SELECT parent_id FROM categories WHERE id=$1', [category])).rows[0].parent_id;
+        const rootReport = await request(app).get(`${path}&categoryId=${root}`).set('Cookie', cookies.analyst);
+        expect(rootReport.body.categories[0]).toMatchObject({ products: 1, requests: 2, answered: 1, withDeal: 1 });
+        const filteredCsv = await request(app).get(`${exportPath}&categoryId=${category}`).set('Cookie', cookies.analyst);
+        expect(filteredCsv.text).toContain('"1","2","1","1","1","1","50","50"');
+        expect((await request(app).get(`${path}&categoryId=invalid`).set('Cookie', cookies.analyst)).status).toBe(400);
+        const empty = await request(app).get(`${path}&categoryId=00000000-0000-0000-0000-000000000000`).set('Cookie', cookies.analyst);
+        expect(empty.body.categories).toEqual([]);
         expect((await request(app).get('/api/admin/analytics/categories?from=2002-02-02&to=2002-02-01').set('Cookie', cookies.analyst)).status).toBe(400);
       } finally {
         await pool.query('DELETE FROM buy_requests WHERE id=ANY($1::uuid[])', [created]);

@@ -35,13 +35,17 @@ export function adminRouter() {
   router.get('/analytics/categories', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
-    response.json({ period, categories: await categoryAnalytics(period) });
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
+    response.json({ period, categoryId: categoryId ?? null, categories: await categoryAnalytics(period, categoryId ?? null) });
   }));
   router.get('/analytics/categories.csv', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD' }); return; }
+    const categoryId = request.query.categoryId;
+    if (categoryId !== undefined && !uuid(categoryId)) { response.status(400).json({ error: 'INVALID_CATEGORY' }); return; }
     response.setHeader('Content-Disposition', 'attachment; filename="categories.csv"');
-    response.type('text/csv; charset=utf-8').send(categoryCsv(await categoryAnalytics(period)));
+    response.type('text/csv; charset=utf-8').send(categoryCsv(await categoryAnalytics(period, categoryId ?? null)));
   }));
   router.get('/analytics/comparison', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);

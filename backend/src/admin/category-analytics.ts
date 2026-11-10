@@ -5,8 +5,8 @@ type CategoryRow = { category: string; products: number; requests: number; unans
 const cache = new Map<string, { expires: number; rows: CategoryRow[] }>();
 
 // Only top-level branches are returned: each listing belongs to one branch.
-export async function categoryAnalytics(period: Period): Promise<CategoryRow[]> {
-  const key = JSON.stringify(period);
+export async function categoryAnalytics(period: Period, categoryId: string | null = null): Promise<CategoryRow[]> {
+  const key = JSON.stringify([period, categoryId]);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.rows;
   const db = await pool.connect();
@@ -17,7 +17,7 @@ export async function categoryAnalytics(period: Period): Promise<CategoryRow[]> 
     // even for small cohorts; limit the setting to this read-only transaction.
     await db.query('SET LOCAL jit=off');
     const result = await db.query(`WITH RECURSIVE tree AS (
-      SELECT id, id AS root_id FROM categories WHERE parent_id IS NULL
+      SELECT id, id AS root_id FROM categories WHERE ($3::uuid IS NULL AND parent_id IS NULL) OR id=$3::uuid
       UNION ALL SELECT c.id, t.root_id FROM categories c JOIN tree t ON c.parent_id=t.id
     ), events AS (
       SELECT t.root_id, p.created_at, 'product' AS kind, p.owner_id AS actor,
@@ -44,7 +44,7 @@ export async function categoryAnalytics(period: Period): Promise<CategoryRow[]> 
     ) SELECT c.name AS category, totals.*,
       COALESCE((SELECT json_agg(json_build_object('date', day, 'products', products, 'requests', requests) ORDER BY day)
         FROM daily d WHERE d.root_id=totals.root_id), '[]'::json) AS daily
-      FROM totals JOIN categories c ON c.id=totals.root_id ORDER BY totals.requests DESC, c.name`, [period.from, period.to]);
+      FROM totals JOIN categories c ON c.id=totals.root_id ORDER BY totals.requests DESC, c.name`, [period.from, period.to, categoryId]);
     await db.query('COMMIT');
     const rows: CategoryRow[] = result.rows.map(r => ({ category: r.category, products: r.products, requests: r.requests,
       unanswered: r.unanswered, answered: r.answered, withDeal: r.with_deal, sellers: r.sellers,

@@ -47,7 +47,9 @@ export function Dashboard() {
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
   const [section, setSection] = useState<'dashboard' | 'categories' | 'comparison' | 'subscriptions'>('dashboard');
   const [categories, setCategories] = useState<CategoryRow[] | null>(null);
-  const [categoryPeriod, setCategoryPeriod] = useState<{ from: string; to: string } | null>(null);
+  const [categoryPeriod, setCategoryPeriod] = useState<{ from: string; to: string; categoryId?: string } | null>(null);
+  const [categoryId, setCategoryId] = useState('');
+  const [categoryOptions, setCategoryOptions] = useState<{ id: string; name: string; path?: string }[]>([]);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [subscriptions, setSubscriptions] = useState<Subscriptions | null>(null);
   const requestId = useRef(0);
@@ -57,7 +59,7 @@ export function Dashboard() {
     setError(''); setLoading(true); setReport(null); setCategories(null); setCategoryPeriod(null); setComparison(null); setSubscriptions(null);
     try {
       const query = new URLSearchParams({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z` });
-      if (section === 'categories') { const data = await adminRequest<{ categories: CategoryRow[]; period: { from: string; to: string } }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) { setCategories(data.categories); setCategoryPeriod(data.period); } }
+      if (section === 'categories') { if (categoryId) query.set('categoryId', categoryId); const data = await adminRequest<{ categories: CategoryRow[]; period: { from: string; to: string }; categoryId: string | null }>(`/api/admin/analytics/categories?${query}`); if (current === requestId.current) { setCategories(data.categories); setCategoryPeriod({ ...data.period, ...(data.categoryId ? { categoryId: data.categoryId } : {}) }); } }
       else if (section === 'comparison') { const data = await adminRequest<Comparison>(`/api/admin/analytics/comparison?${query}`); if (current === requestId.current) setComparison(data); }
       else if (section === 'subscriptions') { const data = await adminRequest<Subscriptions>(`/api/admin/analytics/subscriptions?${query}`); if (current === requestId.current) setSubscriptions(data); }
       else { const data = await adminRequest<Report>(`/api/admin/dashboard?${query}`); if (current === requestId.current) setReport(data); }
@@ -75,11 +77,13 @@ export function Dashboard() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Помилка експорту'); }
   }
   useEffect(() => { if (canRead) void load(); }, [canRead, section]);
+  useEffect(() => { if (canRead) void adminRequest<{ categories: { id: string; name: string; path?: string }[] }>('/api/categories').then(data => setCategoryOptions(data.categories)).catch(() => setError('Не вдалося завантажити перелік категорій')); }, [canRead]);
   return <Box sx={{ py: 2, minWidth: 0 }}><Title title="Головна панель" />
     <Typography variant="h4" gutterBottom>ДещоТреба · Адміністрування</Typography>
     {!canRead ? <Alert severity="info">Виберіть доступний розділ у меню. Перегляд статистики потребує окремого дозволу.</Alert> : <>
       <Box component="form" onSubmit={e => { e.preventDefault(); void load(); }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, my: 2 }}>
         <TextField label="Розділ" select value={section} onChange={e => setSection(e.target.value as 'dashboard' | 'categories' | 'comparison' | 'subscriptions')}><MenuItem value="dashboard">Головна</MenuItem><MenuItem value="categories">Категорії</MenuItem><MenuItem value="comparison">Порівняння</MenuItem><MenuItem value="subscriptions">Підписки</MenuItem></TextField>
+        {section === 'categories' && <TextField label="Категорія" select value={categoryId} onChange={e => { setCategoryId(e.target.value); setCategories(null); setCategoryPeriod(null); requestId.current += 1; setLoading(false); }} sx={{ minWidth: 200, maxWidth: '100%' }}><MenuItem value="">Усі категорії</MenuItem>{categoryOptions.map(category => <MenuItem key={category.id} value={category.id}>{category.path || category.name}</MenuItem>)}</TextField>}
         <TextField label="Від (UTC, включно)" type="date" value={from} onChange={e => setFrom(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="До (UTC, не включно)" type="date" value={to} onChange={e => setTo(e.target.value)} required slotProps={{ inputLabel: { shrink: true } }} />
         <Button type="submit" variant="contained" disabled={loading}>Показати</Button>
@@ -87,7 +91,7 @@ export function Dashboard() {
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {loading && <Typography role="status">Завантаження…</Typography>}
-      {categories && <Card><CardContent><Typography variant="h6">Категорії верхнього рівня</Typography><Typography variant="body2">Товари й запити створені в періоді. Продавці — окремі автори цих товарів. Наявність угоди та пропозиції визначається на момент звіту; одна часткова угода не означає виконання запиту.</Typography>
+      {categories && <Card><CardContent><Typography variant="h6">Категорії та їхні підкатегорії</Typography><Typography variant="body2">Товари й запити створені в періоді. Продавці — окремі автори цих товарів. Наявність угоди та пропозиції визначається на момент звіту; одна часткова угода не означає виконання запиту.</Typography>
         <Button onClick={() => void exportReport('categories', categoryPeriod)} disabled={!categoryPeriod}>Експортувати CSV</Button>
         {!categories.length ? <Typography>Даних за період немає</Typography> : categories.map(row => <Box key={row.category} component="section" sx={{ borderTop: 1, borderColor: 'divider', py: 2 }}><Typography variant="h6">{row.category}</Typography>
           <Typography>Товари: {row.products}; запити: {row.requests}; без пропозицій: {row.unanswered}; автори товарів: {row.sellers}.</Typography>
