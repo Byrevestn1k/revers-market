@@ -47,6 +47,9 @@ if (enabled) {
       expect((await patch('legacy', appeal, { status: 'resolved', reason: 'review_completed', version: 0 })).status).toBe(403);
       expect((await patch('moderator', appeal, { status: 'resolved', reason: 'review_completed', version: 0 }, false)).status).toBe(403);
       expect((await patch('moderator', appeal, { status: 'resolved', reason: 'unknown', version: 0 })).status).toBe(400);
+      await pool.query("UPDATE user_sessions SET created_at=now()-interval '2 hours' WHERE user_id=$1", [users.moderator]);
+      expect((await patch('moderator', appeal, { status: 'resolved', reason: 'review_completed', version: 0 })).status).toBe(401);
+      await pool.query('UPDATE user_sessions SET created_at=now() WHERE user_id=$1', [users.moderator]);
       const list = await request(app).get('/api/moderation/category-appeals').set('Cookie', cookies.moderator);
       expect(list.status).toBe(200); expect(list.body.appeals.find((a: { id: string }) => a.id === appeal).version).toBe(0);
     });

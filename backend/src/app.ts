@@ -98,6 +98,8 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile }
             }
             let thumbnail: Buffer
             try { thumbnail = await pending } finally { if (thumbnailPending.get(path) === pending) thumbnailPending.delete(path) }
+            // Visibility may change while a thumbnail is being rendered.
+            if (!await canReadListingPhoto(path, request.authUser?.id)) { response.status(404).end(); return }
             if (thumbnailCache.size >= thumbnailCacheLimit) thumbnailCache.delete(thumbnailCache.keys().next().value!)
             thumbnailCache.set(path, { data: thumbnail, expiresAt: Date.now() + 3600_000 })
             response.type('image/webp').send(thumbnail)

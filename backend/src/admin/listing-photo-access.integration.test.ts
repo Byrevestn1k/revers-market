@@ -30,6 +30,7 @@ if (enabled) {
       await pool.query('INSERT INTO product_photos(product_id,storage_key,url) VALUES($1,$2,$3)', [product,productPhoto.storageKey,productPhoto.url]);
       await pool.query('INSERT INTO buy_request_photos(buy_request_id,storage_key,url) VALUES($1,$2,$3)', [buyRequest,requestPhoto.storageKey,requestPhoto.url]);
       deal = (await pool.query("INSERT INTO orders(source,buy_request_id,buyer_id,seller_id,status,currency,subtotal,quantity,conditions_snapshot) VALUES('buy_request',$1,$2,$3,'selected','UAH',1,1,$4::jsonb) RETURNING id", [buyRequest,users.buyer,users.seller,JSON.stringify({photos:[{url:productPhoto.url},{url:requestPhoto.url}]})])).rows[0].id;
+      await pool.query("INSERT INTO order_items(order_id,product_id,quantity,unit,unit_price,currency,product_title_snapshot) VALUES($1,$2,1,'kg',1,'UAH','Photo product')", [deal,product]);
     });
     afterAll(async () => {
       if (deal) await pool.query('DELETE FROM orders WHERE id=$1', [deal]);
@@ -59,6 +60,19 @@ if (enabled) {
         expect((await request(app).get(photo.url).set('Cookie', cookies.seller)).status).toBe(200);
         expect((await request(app).get('/api/photo-thumbnail').query({path:photo.url}).set('Cookie', cookies.buyer)).status).toBe(200);
       }
+      const category = (await pool.query('SELECT category_id FROM products WHERE id=$1', [product])).rows[0].category_id;
+      const otherRequest = (await pool.query("INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area) VALUES($1,$2,'Unrelated request',1,'kg','UAH','test') RETURNING id", [users.stranger,category])).rows[0].id;
+      try {
+        await pool.query("INSERT INTO orders(source,buy_request_id,buyer_id,seller_id,status,currency,subtotal,quantity,conditions_snapshot) VALUES('buy_request',$1,$2,$3,'selected','UAH',1,1,$4::jsonb)", [otherRequest,users.stranger,users.seller,JSON.stringify({photos:[{url:productPhoto.url},{url:requestPhoto.url}]})]);
+        expect((await request(app).get(productPhoto.url).set('Cookie', cookies.stranger)).status).toBe(404);
+        expect((await request(app).get(requestPhoto.url).set('Cookie', cookies.stranger)).status).toBe(404);
+      } finally { await pool.query('DELETE FROM buy_requests WHERE id=$1', [otherRequest]); }
+      const shared = (await pool.query("INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,status) VALUES($1,$2,'Shared photo',1,'kg',1,'UAH','pickup','test','active') RETURNING id", [users.seller,category])).rows[0].id;
+      try {
+        await pool.query('INSERT INTO product_photos(product_id,storage_key,url) VALUES($1,$2,$3)', [shared,productPhoto.storageKey,productPhoto.url]);
+        expect((await request(app).get(productPhoto.url)).status).toBe(404);
+        expect((await request(app).get('/api/photo-thumbnail').query({path:productPhoto.url})).status).toBe(404);
+      } finally { await pool.query('DELETE FROM products WHERE id=$1', [shared]); }
       await pool.query('DELETE FROM product_photos WHERE product_id=$1', [product]);
       expect((await request(app).get(productPhoto.url)).status).toBe(404);
       expect((await request(app).get(productPhoto.url).set('Cookie', cookies.buyer)).status).toBe(200);
