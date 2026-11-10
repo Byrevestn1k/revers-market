@@ -2,19 +2,13 @@ import { useRef, useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField as Input } from '@mui/material';
 import { Confirm, useNotify, usePermissions, useRecordContext, useRefresh, useResourceContext } from 'react-admin';
 import { adminRequest } from './api';
+import { actionRegistry, reasonLabels } from './action-registry';
+export { actionRegistry, reasonLabels } from './action-registry';
 
-// Stable integration point for future contextual controls on the public site.
-export const actionRegistry: Record<string, { permission: string; actions: Record<string, string> }> = {
-  users: { permission: 'users.restrict', actions: { restrict: 'Тимчасово заблокувати', unrestrict: 'Розблокувати' } },
-  products: { permission: 'products.moderate', actions: { hide: 'Приховати', restore: 'Відновити' } },
-  requests: { permission: 'requests.moderate', actions: { hide: 'Приховати', restore: 'Відновити' } },
-  moderation: { permission: 'moderation.decide', actions: { under_review: 'Взяти на розгляд', resolved: 'Завершити розгляд', dismissed: 'Відхилити скаргу', open: 'Повернути до черги' } },
-};
 export function adminActionLabel(action: string) {
   const parts = action.split('.');
   return actionRegistry[parts[1]]?.actions[parts[2]] ?? ({ 'admin.grant_created': 'Надано роль', 'admin.grant_revoked': 'Відкликано роль', 'admin.super_admin_bootstrap': 'Контрольоване призначення Super Admin', 'admin.qa_seed': 'Створено локальні тестові дані' } as Record<string,string>)[action] ?? action;
 }
-export const reasonLabels: Record<string,string> = { policy_violation: 'Порушення правил', spam: 'Спам', fraud_risk: 'Ризик шахрайства', review_completed: 'Перевірку завершено', mistake_corrected: 'Виправлення помилкового рішення', insufficient_evidence: 'Недостатньо доказів' };
 export function AdminOperations() {
   const resource = useResourceContext() ?? '';
   const record = useRecordContext();
