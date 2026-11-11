@@ -16,3 +16,7 @@ body.help-tour-active{padding-bottom:var(--help-tour-padding,320px)}
 .help-panel-guided .help-guide{order:-1;flex:none}
 .help-panel-guided .help-guide button{padding:6px 8px}
 @media(max-width:900px){.help-panel-guided{top:auto;bottom:calc(var(--mobile-navigation-space,68px) + 8px);right:8px;width:calc(100vw - 16px);max-height:min(42dvh,360px)}}
+/* On pages with contextual admin controls, keep mobile help below the page header. */
+@media(max-width:767px){body:has(.context-admin-tools) .help-panel{top:auto;bottom:calc(var(--mobile-navigation-space,68px) + 8px);max-height:min(42dvh,360px)}}
+@media(max-width:767px) and (max-height:650px){body:has(.context-admin-tools details[open]) .help-panel:not(.help-panel-guided){max-height:min(26dvh,150px)}}
+@media(min-width:768px){body:has(.help-panel) .context-admin-menu{flex-direction:column;align-items:flex-start}}
