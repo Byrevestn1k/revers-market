@@ -13,38 +13,51 @@ export function listingLocationLabel(value: AddressValue): string {
     return value.city.trim()
 }
 
-export default function ListingLocationFields({ value, onChange, request, error, onBusyChange, onDisplayLabelChange }: {
+export function LocationPrivacyControl({ value, onChange }: { value: AddressValue; onChange: (value: AddressValue) => void }) {
+    return <div className="listing-location-privacy">
+        <p className="listing-location-note">Для вашої приватності рекомендуємо вибирати зручне місце поблизу, а не домашню адресу. Магазини та інші бізнеси можуть зазначати своє фактичне розташування.</p>
+        <label className="consent-row"><input type="checkbox" checked={value.showExactLocation === true} onChange={event => onChange({ ...value, showExactLocation: event.target.checked })} />Показувати точне місце</label>
+        <p className="listing-location-note">{value.showExactLocation ? 'Інші користувачі зможуть побачити точну вибрану вами точку. Не вмикайте цей режим для домашньої адреси.' : 'Інші користувачі бачитимуть приблизне розташування на карті.'}</p>
+    </div>
+}
+
+export default function ListingLocationFields({ value, onChange, request, error, onBusyChange, onDisplayLabelChange, hidePrivacy = false }: {
     value: AddressValue; onChange: (value: AddressValue) => void
-    request: (path: string, options?: RequestInit) => Promise<any>; error?: string; onBusyChange?: (busy: boolean) => void; onDisplayLabelChange?: (label: string) => void
+    request: (path: string, options?: RequestInit) => Promise<any>; error?: string; onBusyChange?: (busy: boolean) => void; onDisplayLabelChange?: (label: string) => void; hidePrivacy?: boolean
 }) {
     const [busy, setBusy] = useState(false)
     const [addressBusy, setAddressBusy] = useState(false)
     const [message, setMessage] = useState('')
     const [pinLabel, setPinLabel] = useState('')
     const pinLookup = useRef<AbortController | null>(null)
+    const profileLookup = useRef(0)
     const mode: ListingMapLocationMode = value.mapLocationMode ?? 'profile'
     const displayLabel = mode === 'pin' && pinLabel ? pinLabel : listingLocationLabel(value)
     const change = (next: AddressValue) => { onChange(next); setMessage('') }
     const applyProfileLocation = async () => {
+        const current = ++profileLookup.current
         setBusy(true); setMessage('')
         try {
             const { profile } = await request('/api/profile/me') as { profile: ProfileLocation }
+            if (current !== profileLookup.current) return
             const mapCandidate = profile.mapLocation?.latitude != null && profile.mapLocation.longitude != null ? { latitude: Number(profile.mapLocation.latitude), longitude: Number(profile.mapLocation.longitude) } : null
             const profilePoint = validCoordinates(mapCandidate) ? mapCandidate : validCoordinates(profile.addressCoordinates) ? profile.addressCoordinates : null
             const settlement = profile.mapLocation?.mode && profile.mapLocation.mode !== 'approximate' ? profile.settlement ?? profile.addressSettlement : profile.addressSettlement ?? profile.settlement
             change({ ...value, address: '', city: settlement?.name ?? profile.location ?? '', settlement, coordinates: profilePoint, addressVisibility: 'private', addressVisibilityConsent: false, mapLocationMode: 'profile' })
             if (!profilePoint) setMessage('У профілі ще не визначено місце. Оберіть точку або адресу для цього оголошення.')
-        } catch { setMessage('Не вдалося завантажити місце з профілю.') }
-        finally { setBusy(false) }
+        } catch { if (current === profileLookup.current) setMessage('Не вдалося завантажити місце з профілю.') }
+        finally { if (current === profileLookup.current) setBusy(false) }
     }
     useEffect(() => { onBusyChange?.(busy || addressBusy); return () => onBusyChange?.(false) }, [busy, addressBusy, onBusyChange])
     useEffect(() => { onDisplayLabelChange?.(displayLabel) }, [displayLabel, onDisplayLabelChange])
-    useEffect(() => () => pinLookup.current?.abort(), [])
+    useEffect(() => () => { pinLookup.current?.abort(); profileLookup.current++ }, [])
     useEffect(() => { if (!value.mapLocationMode) void applyProfileLocation() }, [])
     const setMode = (nextMode: ListingMapLocationMode) => {
         pinLookup.current?.abort()
         setPinLabel('')
         if (nextMode === 'profile') { void applyProfileLocation(); return }
+        profileLookup.current++
+        setBusy(false)
         change({ ...value, address: nextMode === 'pin' ? '' : value.address, addressVisibility: 'private', addressVisibilityConsent: false, mapLocationMode: nextMode })
     }
     const setPoint = (coordinates: AddressValue['coordinates']) => {
@@ -62,13 +75,13 @@ export default function ListingLocationFields({ value, onChange, request, error,
             })
             .catch(() => { if (!controller.signal.aborted) setPinLabel('вибрана точка на мапі') })
     }
-    const visibility = value.addressVisibility ?? 'private'
     return <fieldset className="listing-section" data-guide="listing-location" disabled={busy}><legend>Місце оголошення на мапі</legend>
-        <label>Публічна точка цього оголошення<select value={mode} onChange={(event) => setMode(event.target.value as ListingMapLocationMode)}><option value="profile">Збігається з публічним місцем профілю</option><option value="pin">Обрати точку на мапі</option><option value="address">Обрати адресу вручну</option></select></label>
+        <label>Місце цього оголошення<select value={mode} onChange={(event) => setMode(event.target.value as ListingMapLocationMode)}><option value="profile">Використати місце з профілю</option><option value="pin">Обрати точку на мапі</option><option value="address">Обрати адресу вручну</option></select></label>
         {displayLabel && <p className="listing-location-note" role="status"><strong>Місце: {displayLabel}</strong></p>}
-        {mode === 'profile' && <p className="listing-location-note">Використовується публічне місце з профілю. Адреса профілю не копіюється в оголошення й не відкривається через нього.</p>}
+        {mode === 'profile' && <p className="listing-location-note">Використовується вибране місце з профілю. Точність показу для цього оголошення обирається окремо.</p>}
         {mode === 'pin' && <><p className="listing-location-note">Натисніть на мапу або перетягніть позначку до потрібного місця. Текст адреси не показуватиметься.</p><LocationPointPicker point={value.coordinates} onChange={setPoint} /></>}
-        {mode === 'address' && <><p className="listing-location-note">Виберіть населений пункт, вулицю та номер будинку. Це окрема адреса лише для цього оголошення.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address' })} onBusyChange={setAddressBusy} name="address" /><label>Видимість цієї адреси<select value={visibility} onChange={(event) => change({ ...value, mapLocationMode: 'address', addressVisibility: event.target.value as 'private' | 'public', addressVisibilityConsent: event.target.value === 'private' ? false : value.addressVisibilityConsent })}><option value="private">Показувати точку без тексту адреси</option><option value="public">Показувати точну адресу й точку всім</option></select></label>{visibility === 'public' && <div className="field-error" role="status"><strong>Адреса стане публічною.</strong> Перевага: покупцям простіше знайти магазин або місце видачі. Ризик: будь-хто побачить адресу й зможе приїхати туди.<label className="consent-row"><input type="checkbox" checked={value.addressVisibilityConsent === true} onChange={(event) => change({ ...value, mapLocationMode: 'address', addressVisibilityConsent: event.target.checked })} />Розумію наслідки й погоджуюся показувати цю адресу всім.</label></div>}</>}
+        {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', showExactLocation: value.showExactLocation })} onBusyChange={setAddressBusy} name="address" /></>}
+        {!hidePrivacy && <LocationPrivacyControl value={value} onChange={change} />}
         <p className="listing-location-note" role="status">{busy ? 'Завантажуємо місце профілю…' : validCoordinates(value.coordinates) ? '✓ Точку для мапи визначено' : 'Оберіть місце для мапи.'}</p>
         {message && <p className="listing-location-note" role="status">{message}</p>}<FieldError message={error} />
     </fieldset>
