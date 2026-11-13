@@ -105,6 +105,7 @@ const matchRequest = (row: any): MatchRequest => {
   const settlement = getSettlement(row.settlement_code) ?? (row.settlement_code == null ? resolvePublicSettlement(row.geoArea, row.country_code) : null);
   return {
   countryCode: row.country_code ?? (settlement ? 'UA' : null), region: settlement?.region ?? null, settlementCode: settlement?.code ?? row.settlement_code,
+  exactLocation: row.exact_location,
   publicPoint: row.public_latitude == null || row.public_longitude == null ? null : { latitude: row.public_latitude, longitude: row.public_longitude },
   quantity: row.quantity, unit: row.unit, minPrice: row.min_price, maxPrice: row.max_price, currency: row.currency.trim(), receiptMethod: row.receipt_method, deliveryPreferred: row.delivery_preferred, deliveryOptions: row.delivery_options,
   };
@@ -125,7 +126,7 @@ const matchingRequests = async (subscription: DemandSubscription, user: AuthUser
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,
-      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude
+      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.exact AS exact_location
       FROM buy_requests r JOIN users u ON u.id = r.buyer_id JOIN categories c ON c.id = r.category_id
       ${requestPublicLocationSql}
       WHERE NOT r.moderation_hidden AND r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')
@@ -221,7 +222,7 @@ export const notifyDemandSubscriptions = async (queryable: Queryable, requestId:
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,
-      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude
+      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.exact AS exact_location
       FROM buy_requests r JOIN users u ON u.id = r.buyer_id ${requestPublicLocationSql}
       WHERE NOT r.moderation_hidden AND r.id = $1 AND r.status = 'open'`, [requestId]);
   if (!request.rowCount) return;

@@ -54,6 +54,7 @@ export const validateProductInput = (input: Record<string, unknown>, partial = f
     if (required('geoZone') && (typeof input.geoZone !== 'string' || input.geoZone.trim().length < 1 || input.geoZone.length > 160)) errors.push('geoZone')
     if (input.address !== undefined && input.address !== null && (typeof input.address !== 'string' || input.address.length > 500)) errors.push('address')
     if (input.addressVisibility !== undefined && input.addressVisibility !== 'private' && input.addressVisibility !== 'public') errors.push('addressVisibility')
+    if (input.showExactLocation !== undefined && typeof input.showExactLocation !== 'boolean') errors.push('showExactLocation')
     if (input.mapLocationMode !== undefined && !['profile', 'pin', 'address', 'approximate'].includes(String(input.mapLocationMode))) errors.push('mapLocationMode')
     if (input.addressVisibility === 'public' && input.addressVisibilityConsent !== true) errors.push('addressVisibilityConsent')
     if (input.addressVisibility === 'public' && (typeof input.address !== 'string' || !input.address.trim() || typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('addressVisibility')

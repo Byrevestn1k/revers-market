@@ -62,7 +62,8 @@ if (hasDatabase) {
                 expect(pickup.body.total).toBe(4)
                 const postal = await guest.get('/api/map/markers').query({ ...geoQuery, geoLevel: 'region', deliveryMethod: 'POSTAL_DELIVERY' })
                 expect(postal.body).toMatchObject({ markers: [], groups: [], total: 0 })
-                const boundaryViewport = { south: 50.62, north: 50.63, west: 26, east: 27, region: 'Рівненська область' }
+                const target = markers.body.markers.find((item: { id: string }) => item.id === rivneRequest.body.buyRequest.id)
+                const boundaryViewport = { south: target.latitude - 0.0000001, north: target.latitude + 0.0000001, west: target.longitude - 0.0000001, east: target.longitude + 0.0000001, region: 'Рівненська область' }
                 const boundaryGroups = await guest.get('/api/map/markers').query({ ...geoQuery, ...boundaryViewport, geoLevel: 'region' })
                 const boundaryMarkers = await guest.get('/api/map/markers').query({ ...geoQuery, ...boundaryViewport })
                 expect(boundaryGroups.body.total).toBe(boundaryMarkers.body.markers.length)

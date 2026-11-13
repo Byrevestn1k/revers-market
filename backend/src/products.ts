@@ -7,7 +7,8 @@ import { pool } from './db/client.js'
 import { categoryFilterSql, retiredCategoryCodesSql } from './category-filter.js'
 import { textSearchConditions } from './text-search.js'
 import { listingSearchColumns, smartSearchSql } from './smart-search.js'
-import { approximatePoint, regionCondition, settlementCondition } from './map-service.js'
+import { regionCondition, settlementCondition } from './map-service.js'
+import { listingPublicLocationSql } from './request-public-location.js'
 import { ExternalUrlPhotoStorage, type PhotoStorage, type StoredPhoto } from './photo-storage.js'
 import { validateProductInput, type ProductInput, type ProductStatus } from './product-validation.js'
 import { verifiedDeliveryOptions, verifiedInputPoint } from './delivery-geography.js'
@@ -22,6 +23,7 @@ type ProductRow = {
     total_count?: string
     settlement_code?: string | null
     public_address?: string | null
+    public_latitude: number | string | null; public_longitude: number | string | null; show_exact_location: boolean
     id: string; owner_id: string; owner_username: string; category_id: string; category_code: string; category_name: string; category_image_index: number | null
     title: string; description: string; quantity: string | number; unit: string; price: string | number; currency: string
     delivery_mode: string; delivery_options: import('./delivery-compatibility.js').DeliveryOption[] | null; geo_zone: string; pickup_address: string | null; address_visibility: 'private' | 'public'; map_location_mode: 'profile' | 'pin' | 'address' | 'approximate'; latitude: string | number | null; longitude: string | number | null
@@ -54,8 +56,9 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
     ...(row.public_address ? { publicAddress: row.public_address } : {}),
     addressVisibility: row.address_visibility,
     mapLocationMode: row.map_location_mode,
-    address: includeAddress || row.address_visibility === 'public' ? row.pickup_address : null,
-    coordinates: row.latitude === null || row.longitude === null ? null : includeAddress || row.address_visibility === 'public' || row.map_location_mode === 'pin' ? { latitude: Number(row.latitude), longitude: Number(row.longitude) } : approximatePoint({ latitude: Number(row.latitude), longitude: Number(row.longitude) }),
+    address: includeAddress ? row.pickup_address : null,
+    showExactLocation: row.show_exact_location,
+    coordinates: includeAddress ? (row.latitude === null || row.longitude === null ? null : { latitude: Number(row.latitude), longitude: Number(row.longitude) }) : (row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }),
     status: row.status,
     expiresAt: row.expires_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
@@ -64,10 +67,10 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
 
 const productSelect = `
     SELECT count(*) OVER() AS total_count, p.id, p.owner_id, u.username AS owner_username, p.category_id, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index,
-           CASE WHEN p.address_visibility = 'public' THEN p.pickup_address WHEN p.map_location_mode = 'profile' AND u.map_location_mode = 'address' THEN u.exact_address ELSE NULL END AS public_address,
+           NULL AS public_address, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, p.show_exact_location,
            p.title, p.description, p.attributes, p.quantity, p.reserved_quantity, p.unit, p.price, p.currency, p.delivery_mode, p.delivery_options, p.geo_zone,
            p.settlement_code, p.latitude, p.longitude, p.pickup_address, p.address_visibility, p.map_location_mode, p.status, p.expires_at, p.created_at, p.updated_at
-    FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id`
+    FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${listingPublicLocationSql('p', 'geo_zone')}`
 
 const getProductRow = async (queryable: Queryable, id: string, ownerId?: string): Promise<ProductWithPhotos | null> => {
     const conditions = ownerId ? 'p.id = $1 AND (p.status = \'active\' OR p.owner_id = $2)' : 'p.id = $1 AND p.status = \'active\''
@@ -146,9 +149,9 @@ export const createProduct = async (user: AuthUser, input: Record<string, unknow
         const duplicates = product.status === 'active' ? await categoryDuplicates(client, 'product', user.id, product.title, product.description ?? '', product.categoryId) : null
         if (duplicates?.massAbuse) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'CATEGORY_DUPLICATE_ABUSE', message: 'Однакове оголошення вже розміщено в кількох категоріях.', duplicate: duplicates.notice } } }
         const result = await client.query<ProductRow>(
-            `INSERT INTO products (owner_id, category_id, title, description, quantity, unit, price, currency, delivery_mode, geo_zone, latitude, longitude, status, expires_at, pickup_address, settlement_code, address_visibility, map_location_mode, delivery_options, attributes)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id`,
-            [user.id, product.categoryId, product.title.trim(), product.description ?? '', product.quantity, product.unit, product.price, product.currency, product.deliveryMode, product.geoZone.trim(), product.latitude ?? null, product.longitude ?? null, product.status ?? 'draft', product.expiresAt ?? null, product.address?.trim() || null, product.settlementCode ?? null, product.addressVisibility ?? 'private', product.mapLocationMode ?? 'profile', product.deliveryOptions === undefined ? null : JSON.stringify(product.deliveryOptions), JSON.stringify(input.attributes ?? {})],
+            `INSERT INTO products (owner_id, category_id, title, description, quantity, unit, price, currency, delivery_mode, geo_zone, latitude, longitude, status, expires_at, pickup_address, settlement_code, address_visibility, map_location_mode, delivery_options, attributes, show_exact_location)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id`,
+            [user.id, product.categoryId, product.title.trim(), product.description ?? '', product.quantity, product.unit, product.price, product.currency, product.deliveryMode, product.geoZone.trim(), product.latitude ?? null, product.longitude ?? null, product.status ?? 'draft', product.expiresAt ?? null, product.address?.trim() || null, product.settlementCode ?? null, product.addressVisibility ?? 'private', product.mapLocationMode ?? 'profile', product.deliveryOptions === undefined ? null : JSON.stringify(product.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
         )
         await writePhotos(client, result.rows[0].id, product.photos, storedPhotos)
         if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', result.rows[0].id, JSON.stringify({ suggestions: assessment.suggestions })])
@@ -240,7 +243,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
     if (getSettlement(input.settlementCode) && !('geoZone' in input)) input = { ...input, geoZone: getSettlement(input.settlementCode)!.name }
     const errors = validateProductInput(input, true)
     if (errors.length) return invalid(errors)
-    const allowed: Record<string, string> = { categoryId: 'category_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'quantity', unit: 'unit', price: 'price', currency: 'currency', deliveryMode: 'delivery_mode', deliveryOptions: 'delivery_options', geoZone: 'geo_zone', settlementCode: 'settlement_code', address: 'pickup_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', status: 'status', expiresAt: 'expires_at' }
+    const allowed: Record<string, string> = { showExactLocation: 'show_exact_location', categoryId: 'category_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'quantity', unit: 'unit', price: 'price', currency: 'currency', deliveryMode: 'delivery_mode', deliveryOptions: 'delivery_options', geoZone: 'geo_zone', settlementCode: 'settlement_code', address: 'pickup_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', status: 'status', expiresAt: 'expires_at' }
     const entries = Object.entries(input).filter(([key]) => key in allowed)
     if (!entries.length && !('photos' in input)) return invalid(['product'])
     const client = await pool.connect()

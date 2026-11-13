@@ -5,7 +5,7 @@ import { textSearchConditions } from './text-search.js'
 import { listingSearchColumns, smartSearchSql } from './smart-search.js'
 import { withinCityOrDistance, type CityBoundary } from './city-boundaries.js'
 import { getSettlement, settlementCodesInRegion } from './settlements.js'
-import { requestPublicLocationSql } from './request-public-location.js'
+import { listingPublicLocationSql, requestPublicLocationSql } from './request-public-location.js'
 import type { DeliveryMethod, DeliveryOption } from './delivery-compatibility.js'
 
 export type MapPoint = { latitude: number; longitude: number }
@@ -65,11 +65,6 @@ export const adaptiveRadius = (requestedRadius: number | string | undefined, zoo
     if (numericZoom >= 13) return Math.min(radius, 10)
     if (numericZoom <= 8) return Math.max(radius, 50)
     return radius
-}
-
-export const approximatePoint = (point: MapPoint, precision = 2): MapPoint => {
-    const factor = 10 ** precision
-    return { latitude: Math.round(point.latitude * factor) / factor, longitude: Math.round(point.longitude * factor) / factor }
 }
 
 export const syncMapFilters = (filters: Partial<MapFilterState>, mapCenter?: MapPoint): MapFilterState => ({
@@ -139,7 +134,7 @@ export class MapService {
         const markers: MapMarker[] = []
         if (filters.showProducts) markers.push(...await this.products(center, filters))
         if (filters.showBuyRequests) markers.push(...await this.buyRequests(center, filters))
-        return markers.filter(marker => !filters.cityBoundary || withinCityOrDistance(marker, filters.cityBoundary, filters.cityOutsideKm ?? 0))
+        return markers.filter(marker => !filters.cityBoundary || withinCityOrDistance(marker, filters.cityBoundary, (filters.cityOutsideKm ?? 0) + (marker.approximate ? 0.1 : 0)))
             .sort((left, right) => filters.q && filters.searchIn !== 'owner' ? (right.relevance ?? 0) - (left.relevance ?? 0) || left.title.localeCompare(right.title, 'uk') || left.id.localeCompare(right.id) : left.title.localeCompare(right.title, 'uk'))
     }
 
@@ -175,11 +170,11 @@ export class MapService {
     private async products(center: MapPoint, filters: MapFilterState, aggregate = false): Promise<MapMarker[] | GeoBucket[]> {
         const parameters: unknown[] = [center.latitude, center.longitude, filters.radiusKm]
         const distancePoint = 'public_point'
-        const conditions = ['NOT p.moderation_hidden', `p.status = 'active'`, 'p.quantity > p.reserved_quantity', filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
+        const conditions = ['NOT p.moderation_hidden', `p.status = 'active'`, 'p.quantity > p.reserved_quantity', filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
         if (aggregate && (filters.nationwide || filters.includeOwnerListings)) conditions.push('$1::numeric IS NOT NULL', '$2::numeric IS NOT NULL')
         if (filters.cityName && !filters.cityBoundary) {
             const match = settlementCondition('public_point.settlement_code', 'public_point.geo_zone', filters, parameters)
-            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3)` : match)
+            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END)` : match)
         }
         conditions.push(...viewportConditions('public_point', filters.viewport, parameters))
         if (filters.categoryId) { parameters.push(filters.categoryId); conditions.push(categoryFilterSql('p.category_id', parameters.length)) }
@@ -193,24 +188,18 @@ export class MapService {
         const search = filters.searchIn === 'owner' ? null : smartSearchSql(listingSearchColumns('product'), filters.q, parameters, filters.searchIn === 'title')
         if (filters.searchIn === 'owner') conditions.push(...textSearchConditions(['u.username', 'u.nickname'], filters.q, parameters))
         if (search) conditions.push(search.condition)
-        const publicLat = 'floor(public_point.latitude * 100 + 0.5) / 100'
-        const publicLon = 'floor(public_point.longitude * 100 + 0.5) / 100'
+        const publicLat = 'public_point.latitude'
+        const publicLon = 'public_point.longitude'
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
             min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `p.id, p.title, public_point.geo_zone, public_point.latitude, public_point.longitude, p.category_id, c.name AS category_name, c.image_index, p.price, p.currency, p.quantity, p.reserved_quantity, p.unit, p.delivery_mode, p.delivery_options,
-            (p.map_location_mode IN ('pin', 'address') OR p.address_visibility = 'public' OR (p.map_location_mode = 'profile' AND u.map_location_mode <> 'approximate' AND p.settlement_code IS NOT DISTINCT FROM u.settlement_code AND (NULLIF(p.geo_zone, '') IS NULL OR (NULLIF(u.location_display, '') IS NOT NULL AND lower(p.geo_zone) = lower(u.location_display))))) AS is_public_point,
-            CASE WHEN p.address_visibility = 'public' THEN p.pickup_address WHEN p.map_location_mode = 'profile' AND u.map_location_mode = 'address' THEN u.exact_address ELSE NULL END AS public_address,
+            public_point.exact AS is_public_point,
+            NULL AS public_address,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
             (u.email LIKE '%@rivne-demo.example.invalid' AND u.bio LIKE '%rivne-demo-v1%') AS is_demo,
             photo.url AS photo_url, ${distanceSql(distancePoint)} AS distance_km, ${search?.rank ?? '0'} AS relevance`
         const result = await this.queryable.query(`SELECT ${select}
             FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id JOIN users u ON u.id = p.owner_id
-            CROSS JOIN LATERAL (SELECT CASE WHEN u.email LIKE '%@rivne-demo.example.invalid' AND u.bio LIKE '%rivne-demo-v1%' THEN 100000::numeric ELSE 100::numeric END AS factor) privacy
-            CROSS JOIN LATERAL (SELECT
-                CASE WHEN p.map_location_mode IN ('pin', 'address') OR p.address_visibility = 'public' THEN p.latitude WHEN p.map_location_mode = 'profile' AND u.map_location_mode <> 'approximate' AND p.settlement_code IS NOT DISTINCT FROM u.settlement_code AND (NULLIF(p.geo_zone, '') IS NULL OR (NULLIF(u.location_display, '') IS NOT NULL AND lower(p.geo_zone) = lower(u.location_display))) THEN u.public_latitude ELSE floor(p.latitude * privacy.factor + 0.5) / privacy.factor END AS latitude,
-                CASE WHEN p.map_location_mode IN ('pin', 'address') OR p.address_visibility = 'public' THEN p.longitude WHEN p.map_location_mode = 'profile' AND u.map_location_mode <> 'approximate' AND p.settlement_code IS NOT DISTINCT FROM u.settlement_code AND (NULLIF(p.geo_zone, '') IS NULL OR (NULLIF(u.location_display, '') IS NOT NULL AND lower(p.geo_zone) = lower(u.location_display))) THEN u.public_longitude ELSE floor(p.longitude * privacy.factor + 0.5) / privacy.factor END AS longitude,
-                CASE WHEN p.map_location_mode = 'profile' AND u.map_location_mode <> 'approximate' AND p.settlement_code IS NOT DISTINCT FROM u.settlement_code AND (NULLIF(p.geo_zone, '') IS NULL OR (NULLIF(u.location_display, '') IS NOT NULL AND lower(p.geo_zone) = lower(u.location_display))) THEN COALESCE(NULLIF(u.location_display, ''), p.geo_zone) ELSE p.geo_zone END AS geo_zone,
-                CASE WHEN p.map_location_mode = 'profile' AND u.map_location_mode <> 'approximate' AND p.settlement_code IS NOT DISTINCT FROM u.settlement_code AND (NULLIF(p.geo_zone, '') IS NULL OR (NULLIF(u.location_display, '') IS NOT NULL AND lower(p.geo_zone) = lower(u.location_display))) THEN u.settlement_code ELSE p.settlement_code END AS settlement_code
-            ) public_point
+            ${listingPublicLocationSql('p', 'geo_zone')}
             ${aggregate ? '' : 'LEFT JOIN LATERAL (SELECT url FROM product_photos WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) photo ON true'}
             WHERE ${conditions.join(' AND ')} ${aggregate ? `GROUP BY public_point.settlement_code, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLat} * 2) END, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLon} * 2) END` : 'ORDER BY p.id'}`, parameters)
         return aggregate ? result.rows as GeoBucket[] : result.rows.map((row) => this.marker(row, 'product'))
@@ -221,12 +210,12 @@ export class MapService {
     private async buyRequests(center: MapPoint, filters: MapFilterState, aggregate = false): Promise<MapMarker[] | GeoBucket[]> {
         const parameters: unknown[] = [center.latitude, center.longitude, filters.radiusKm]
         const distancePoint = 'public_point'
-        const conditions = ['NOT r.moderation_hidden', `r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')`, filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
+        const conditions = ['NOT r.moderation_hidden', `r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')`, filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
         if (aggregate && (filters.nationwide || filters.includeOwnerListings)) conditions.push('$1::numeric IS NOT NULL', '$2::numeric IS NOT NULL')
         if (filters.buyRequestIds) { parameters.push(filters.buyRequestIds); conditions.push(`r.id = ANY($${parameters.length}::uuid[])`) }
         if (filters.cityName && !filters.cityBoundary) {
             const match = settlementCondition('public_point.settlement_code', 'public_point.geo_area', filters, parameters)
-            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3)` : match)
+            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END)` : match)
         }
         conditions.push(...viewportConditions('public_point', filters.viewport, parameters))
         if (filters.categoryId) { parameters.push(filters.categoryId); conditions.push(categoryFilterSql('r.category_id', parameters.length)) }
@@ -240,13 +229,13 @@ export class MapService {
         const search = filters.searchIn === 'owner' ? null : smartSearchSql(listingSearchColumns('buyRequest'), filters.q, parameters, filters.searchIn === 'title')
         if (filters.searchIn === 'owner') conditions.push(...textSearchConditions(['u.username', 'u.nickname'], filters.q, parameters))
         if (search) conditions.push(search.condition)
-        const publicLat = 'floor(public_point.latitude * 100 + 0.5) / 100'
-        const publicLon = 'floor(public_point.longitude * 100 + 0.5) / 100'
+        const publicLat = 'public_point.latitude'
+        const publicLon = 'public_point.longitude'
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
             min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `r.id, r.title, r.requested_quantity AS quantity, r.unit, r.delivery_options, public_point.geo_area, public_point.latitude, public_point.longitude, r.category_id, c.name AS category_name, c.image_index, photo.url AS photo_url,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
-            (r.address_visibility = 'public') AS is_public_point,
-            CASE WHEN r.address_visibility = 'public' THEN r.delivery_address ELSE NULL END AS public_address,
+            public_point.exact AS is_public_point,
+            NULL AS public_address,
             ${distanceSql(distancePoint)} AS distance_km, ${search?.rank ?? '0'} AS relevance`
         const result = await this.queryable.query(`SELECT ${select} FROM buy_requests r JOIN categories c ON c.id = r.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id JOIN users u ON u.id = r.buyer_id
             ${requestPublicLocationSql} ${aggregate ? '' : 'LEFT JOIN LATERAL (SELECT url FROM buy_request_photos WHERE buy_request_id = r.id ORDER BY sort_order, id LIMIT 1) photo ON true'} WHERE ${conditions.join(' AND ')} ${aggregate ? `GROUP BY public_point.settlement_code, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLat} * 2) END, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLon} * 2) END` : 'ORDER BY r.id'}`, parameters)
@@ -256,7 +245,7 @@ export class MapService {
     private marker(row: any, kind: MapMarker['kind']): MapMarker {
         // Detailed demo positions are safe; real users retain the existing privacy rounding.
         const coordinates = { latitude: Number(row.latitude), longitude: Number(row.longitude) }
-        const point = row.is_public_point ? coordinates : approximatePoint(coordinates, row.is_demo ? 5 : 2)
+        const point = coordinates
         const distance = Number(row.distance_km)
         const distanceBand = distance <= 1 ? 'до 1 км' : distance <= 3 ? '1–3 км' : distance <= 5 ? '3–5 км' : distance <= 10 ? '5–10 км' : distance <= 20 ? '10–20 км' : 'понад 20 км'
         return { id: row.id, kind, title: row.title, geoZone: row.geo_zone ?? row.geo_area, category: { id: row.category_id, name: row.category_name, imageIndex: row.image_index }, ...(row.owner_id ? { owner: { id: row.owner_id, username: row.owner_username, nickname: row.owner_nickname ?? null, avatarUrl: row.owner_avatar_url ?? null } } : {}), ...(row.public_address ? { publicAddress: row.public_address } : {}), ...(kind === 'product' ? { photoUrl: row.photo_url ?? null, price: { amount: Number(row.price), currency: row.currency }, quantity: Number(row.quantity) - Number(row.reserved_quantity ?? 0), unit: row.unit, deliveryMode: row.delivery_mode } : { photoUrl: row.photo_url ?? null, quantity: Number(row.quantity), unit: row.unit }), deliveryOptions: row.delivery_options ?? null, ...point, approximate: !row.is_public_point, distanceBand, relevance: Number(row.relevance ?? 0) }

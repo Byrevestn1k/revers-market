@@ -33,6 +33,9 @@ if (process.env.DATABASE_URL) {
         expect(product.status).toBe(201);
         expect(product.body.product.deliveryOptions).toEqual(expect.arrayContaining([pickup, postal]));
         const productId = product.body.product.id;
+        const publicProduct = (await buyer.get(`/api/products/${productId}`)).body.product;
+        expect(publicProduct.showExactLocation).toBe(false);
+        expect(publicProduct.coordinates).not.toEqual({ latitude: 50.6199, longitude: 26.2516 });
         expect((await seller.patch(`/api/products/${productId}`).send({ deliveryOptions: [{ method: 'POSTAL_DELIVERY', nationwide: true }] })).status).toBe(400);
         expect((await seller.patch(`/api/products/${productId}`).send({ deliveryMode: 'carrier', deliveryOptions: [pickup] })).status).toBe(400);
         const mismatch = await buyer.post('/api/buy-requests').send({ ...missing, deliveryOptions: [{ method: 'POSTAL_DELIVERY', postalOperators: ['UKRPOSHTA'] }] });
@@ -52,6 +55,9 @@ if (process.env.DATABASE_URL) {
         const requestResult = await buyer.post('/api/buy-requests').send({ categoryId: category.id, title: 'Запит Step 14', description: '', quantity: 5, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode: 'UA56060470010041018', latitude: 50.6199, longitude: 26.2516, mapLocationMode: 'pin', countryCode: 'UA', deliveryOptions: [{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA', 'UKRPOSHTA'] }], fulfillmentMode: 'multiple_sellers' });
         expect(requestResult.status).toBe(201);
         const requestId = requestResult.body.buyRequest.id;
+        const publicRequest = (await seller.get(`/api/buy-requests/${requestId}`)).body.buyRequest;
+        expect(publicRequest.showExactLocation).toBe(false);
+        expect(publicRequest.coordinates).not.toEqual({ latitude: 50.6199, longitude: 26.2516 });
         const mapPath = '/api/map/markers?latitude=50.62&longitude=26.25&radiusKm=10&zoom=11';
         const postalMap = await buyer.get(`${mapPath}&deliveryMethod=POSTAL_DELIVERY`);
         expect(postalMap.status).toBe(200);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MapService, adaptiveRadius, approximatePoint, clampRadius, regionCondition, syncMapFilters, viewportConditions, type MapProviderAdapter } from './map-service.js'
+import { MapService, adaptiveRadius, clampRadius, regionCondition, syncMapFilters, viewportConditions, type MapProviderAdapter } from './map-service.js'
 
 describe('MapService primitives', () => {
     it('uses the public point for nearby radius and distance for both listing types', async () => {
@@ -13,14 +13,14 @@ describe('MapService primitives', () => {
             expect(sql).not.toContain('cos(radians(r.latitude))')
         }
     })
-    it('keeps real addresses private while retaining precise demo locations and previews', async () => {
+    it('preserves the point supplied by the public projection and previews', async () => {
         const row = { id: 'product', title: 'Товар', latitude: 50.625951, longitude: 26.270642, category_id: 'category', category_name: 'Категорія', image_index: 7, price: '100', currency: 'UAH', photo_url: 'https://example.com/product.jpg', distance_km: 1 }
         const service = new MapService({ query: async () => ({ rows: [{ ...row, is_demo: false }, { ...row, id: 'demo', is_demo: true }] }) } as any)
         const markers = await service.findMarkers({ latitude: 50.62, longitude: 26.25 }, { showBuyRequests: false })
-        expect(markers[0].latitude).toBe(50.63)
-        expect(markers[0].longitude).toBe(26.27)
-        expect(markers[1].latitude).toBe(50.62595)
-        expect(markers[1].longitude).toBe(26.27064)
+        expect(markers[0].latitude).toBe(50.625951)
+        expect(markers[0].longitude).toBe(26.270642)
+        expect(markers[1].latitude).toBe(50.625951)
+        expect(markers[1].longitude).toBe(26.270642)
         expect(markers[1].photoUrl).toBe(row.photo_url)
         expect(markers[1].category.imageIndex).toBe(7)
         expect(markers[1].price).toEqual({ amount: 100, currency: 'UAH' })
@@ -36,10 +36,6 @@ describe('MapService primitives', () => {
         expect(clampRadius(999)).toBe(200)
         expect(adaptiveRadius(100, 14)).toBe(10)
         expect(adaptiveRadius(10, 7)).toBe(50)
-    })
-
-    it('rounds coordinates before public display', () => {
-        expect(approximatePoint({ latitude: 50.450612, longitude: 30.523901 })).toEqual({ latitude: 50.45, longitude: 30.52 })
     })
 
     it('keeps filter and map state synchronized', () => {

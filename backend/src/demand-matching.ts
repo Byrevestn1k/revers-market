@@ -29,6 +29,7 @@ export type MatchRequest = {
   settlementCode: string | null;
   publicPoint: MapPoint | null;
   verifiedPoint?: boolean;
+  exactLocation?: boolean;
   quantity: number | null;
   unit: string | null;
   minPrice: number | null;
@@ -74,7 +75,7 @@ export function matchesDemandCriteria(criteria: DemandCriteria, request: MatchRe
   if (criteria.radiusKm !== null) {
     if (!criteria.center || !request.publicPoint || !request.verifiedPoint) return false;
     const distance = distanceKm(criteria.center, request.publicPoint);
-    if (!Number.isFinite(distance) || distance > criteria.radiusKm) return false;
+    if (!Number.isFinite(distance) || distance > criteria.radiusKm + (request.exactLocation === false ? 0.1 : 0)) return false;
   }
   const budgetKnown = known(request.minPrice) || known(request.maxPrice);
   if (criteria.currency && budgetKnown && request.currency !== criteria.currency) return false;
