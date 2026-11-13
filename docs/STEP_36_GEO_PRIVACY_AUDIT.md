@@ -1,0 +1,14 @@
+# Step 36 — preliminary geo privacy audit
+
+Status: BLOCKED / incomplete. This is a source-code audit of base 298577c5533e4f5fc4b706ce37035ca1aaa7faa7, not a security fix or a complete API audit. No production data or coordinates were inspected.
+
+- `products.latitude/longitude` and `buy_requests.latitude/longitude` store listing points; profile address coordinates and explicitly public profile map coordinates are separate.
+- `GET /api/map/markers?nearby=true` sets `exactDistance`; `MapService` uses listing private coordinates for the SQL radius predicate and distance band in this mode. Varying query centers/radii can narrow the private location even if the marker is approximate.
+- `products.ts` returns exact listing coordinates to third parties for `map_location_mode = 'pin'` or public address, and `productSelect` can include a profile address. The map SQL also uses exact points for pin/address, public address, or eligible profile points.
+- `buy-requests.ts` returns exact listing coordinates and address when `address_visibility = 'public'`; otherwise it rounds. The request map projection can use the profile point rather than the listing point. Product, Request, map and matching do not share one position.
+- Rounding to 0.01 degrees is predictable and generally can be farther than 100 m. Demo exceptions use a different precision. The marker formatter rounds yet again; the aggregate path also rounds. These paths need coordinated replacement.
+- Demand subscription candidates and notification previews use `requestPublicLocationSql`; demand matching uses the projected point in radius and delivery comparisons. Seller delivery options have their own `place.publicPoint` and need separate review to avoid leaking or altering negotiated delivery terms.
+- The public profile deliberately returns its explicitly published map point and possibly address. The profile feature should remain distinct, but data already published there can be correlated with a listing; revocation cannot erase information already obtained by third parties.
+- Listing forms currently have profile, pin and address modes and a separate public-address consent. A listing-specific explicit exact-point consent needs to default false for historical rows and avoid inheriting profile consent; revocation must work even when other listing terms are locked.
+
+Remaining: audit all public/participant responses, metadata, delivery options, matching and caches; implement a single stable, independently generated stored public point, explicit per-listing consent and migration; preserve owner editing and Deal terms; test isolated migration, real HTTP, radius boundaries, replay and browser flows. Consider the information already disclosed by a previously published exact point or independently public profile. No tests, migration, implementation, or privacy guarantee are claimed by this document.
