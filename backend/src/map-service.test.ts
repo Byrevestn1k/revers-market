@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { MapService, adaptiveRadius, approximatePoint, clampRadius, regionCondition, syncMapFilters, viewportConditions, type MapProviderAdapter } from './map-service.js'
 
 describe('MapService primitives', () => {
+    it('uses the public point for nearby radius and distance for both listing types', async () => {
+        const queries: string[] = []
+        const service = new MapService({ query: async (sql: string) => { queries.push(sql); return { rows: [] } } } as any)
+        await service.findMarkers({ latitude: 50.62, longitude: 26.25 }, { exactDistance: true, radiusKm: 1 })
+        expect(queries).toHaveLength(2)
+        for (const sql of queries) {
+            expect(sql).toContain('cos(radians(public_point.latitude))')
+            expect(sql).not.toContain('cos(radians(p.latitude))')
+            expect(sql).not.toContain('cos(radians(r.latitude))')
+        }
+    })
     it('keeps real addresses private while retaining precise demo locations and previews', async () => {
         const row = { id: 'product', title: 'Товар', latitude: 50.625951, longitude: 26.270642, category_id: 'category', category_name: 'Категорія', image_index: 7, price: '100', currency: 'UAH', photo_url: 'https://example.com/product.jpg', distance_km: 1 }
         const service = new MapService({ query: async () => ({ rows: [{ ...row, is_demo: false }, { ...row, id: 'demo', is_demo: true }] }) } as any)
