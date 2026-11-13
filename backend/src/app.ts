@@ -145,7 +145,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     app.use(express.json({ limit: '8mb' }))
     app.get('/api/photo-thumbnail', readOnlyAuth, async (request, response) => {
         const path = typeof request.query.path === 'string' ? request.query.path : ''
-        const match = path.match(/^\/uploads\/(products|buy-requests)\/([0-9a-f-]{36}(?:\/[0-9a-f-]{36})?)\/(\d+)\.(jpg|png|webp|gif)$/i)
+        const match = uploadPath.exec(path.slice('/uploads'.length))
         if (!match) { response.status(404).end(); return }
         try {
             response.set('Cache-Control', 'no-store')
@@ -188,16 +188,14 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
         // No unrecognised path reaches static or the later frontend fallback.
         const match = uploadPath.exec(request.path)
         if (!match || !['GET', 'HEAD'].includes(request.method)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
-        if (match[1].toLowerCase() !== 'offers') return readOnlyAuth(request, response, next)
-        next()
+        return readOnlyAuth(request, response, next)
     }, async (request, response) => {
         try {
             const match = uploadPath.exec(request.path)!
-            const protectedPhoto = match[1].toLowerCase() !== 'offers'
-            if (protectedPhoto) response.set('Cache-Control', 'no-store')
-            if (protectedPhoto && !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id)) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+            response.set('Cache-Control', 'no-store')
+            if (!await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id)) { response.status(404).end(); return }
             const bytes = await safeUploadFile(request.path, uploadsRoot)
-            if (!bytes || (protectedPhoto && !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id))) { response.status(404).set('Cache-Control', 'no-store').end(); return }
+            if (!bytes || !await canReadListingPhoto(`/uploads${request.path}`, request.authUser?.id)) { response.status(404).end(); return }
             const ext = match[5] === 'jpg' ? 'jpeg' : match[5]
             sendPhoto(request, response, bytes, `image/${ext}`)
         } catch { if (!response.headersSent) response.status(404).set('Cache-Control', 'no-store').end() }

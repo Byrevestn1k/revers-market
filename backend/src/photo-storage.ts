@@ -36,14 +36,14 @@ export class ExternalUrlPhotoStorage implements PhotoStorage {
             const match = photo.dataUrl.match(/^data:image\/(jpeg|png|webp|gif);base64,(.+)$/i)
             if (!match) throw new Error('Unsupported image format')
             const extension = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase()
-            const bytes = Buffer.from(match[2], 'base64')
-            if (this.kind !== 'offers') {
+            let bytes = Buffer.from(match[2], 'base64')
+            {
                 try {
-                    const image = sharp(bytes, { failOn: 'warning', animated: false })
+                    const image = sharp(bytes, { failOn: 'warning', animated: true })
                     const metadata = await image.metadata()
-                    const expected = extension === 'jpg' ? 'jpeg' : extension
+                    const expected = (extension === 'jpg' ? 'jpeg' : extension) as 'jpeg' | 'png' | 'webp' | 'gif'
                     if (metadata.format !== expected || bytes.length > 5 * 1024 * 1024) throw new Error('Invalid image')
-                    await image.resize({ width: 1, height: 1, fit: 'inside' }).png().toBuffer()
+                    bytes = await image.rotate().toFormat(expected).toBuffer()
                 } catch { throw new PhotoValidationError('Пошкоджене фото або непідтримуваний формат.') }
             }
             const storageKey = `${productId}/${index}.${extension}`

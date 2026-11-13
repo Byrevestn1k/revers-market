@@ -20,8 +20,6 @@ if (enabled) {
         await symlink(hiddenDir,junction,'junction');
         expect(await readFile(join(junction,'0.png'))).toEqual(Buffer.from([5,6,7,8]));
         const app=createApp({uploadsRoot:base});
-        expect((await request(app).get(`/uploads/offers/${id}/0.png`)).body).toEqual(Buffer.from([1,2,3,4]));
-        expect((await request(app).get(`/uploads/offers/${id}/0.png`).set('Range','bytes=999-1000')).status).toBe(416);
         const tokens: string[] = [];
         for (let n=0;n<2;n++) {
           const suffix=randomBytes(6).toString('hex');
@@ -31,6 +29,10 @@ if (enabled) {
         }
         const category=(await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id;
         await pool.query("INSERT INTO buy_requests(id,buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,moderation_hidden) VALUES($1,$2,$3,'Hidden NTFS request',1,'kg','UAH','test',true)",[id,users[0],category]);
+        await pool.query("INSERT INTO offers(id,buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery) VALUES($1,$1,$2,1,'kg',1,'UAH','test')",[id,users[1]]);
+        await pool.query('INSERT INTO offer_photos(offer_id,storage_key,url) VALUES($1,$2,$3)',[id,`${id}/0.png`,`/uploads/offers/${id}/0.png`]);
+        expect((await request(app).get(`/uploads/offers/${id}/0.png`).set('Cookie',`navpaky_session=${tokens[0]}`)).body).toEqual(Buffer.from([1,2,3,4]));
+        expect((await request(app).get(`/uploads/offers/${id}/0.png`).set('Cookie',`navpaky_session=${tokens[0]}`).set('Range','bytes=999-1000')).status).toBe(416);
         await pool.query('INSERT INTO buy_request_photos(buy_request_id,storage_key,url) VALUES($1,$2,$3)',[id,`${id}/0.png`,`/uploads/buy-requests/${id}/0.png`]);
         expect((await request(app).get(`/uploads/buy-requests/${id}/0.png`)).status).toBe(404);
         expect((await request(app).get(`/uploads/buy-requests/${id}/0.png`).set('Cookie',`navpaky_session=${tokens[0]}`)).status).toBe(200);

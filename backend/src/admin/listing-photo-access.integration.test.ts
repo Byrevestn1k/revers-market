@@ -47,7 +47,7 @@ if (enabled) {
       await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [Object.values(users)]);
     });
     it('checks visibility before originals and cached thumbnails and keeps participant snapshots', async () => {
-      expect((await request(app).get(offerPhoto.url)).status).toBe(200);
+      expect((await request(app).get(offerPhoto.url)).status).toBe(404);
       const etags: Record<string,string> = {};
       const thumbnailEtags: Record<string,string> = {};
       for (const photo of [productPhoto,requestPhoto]) {
