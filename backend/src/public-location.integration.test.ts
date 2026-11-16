@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 
 if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '/step36_redesign_qa') {
@@ -7,8 +7,51 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
     describe('explicit public landmarks', () => {
         it('rejects a point outside the confirmed settlement', async () => {
             const { verifyPublicLocation } = await import('./public-location.js')
-            expect(await verifyPublicLocation({ latitude: 50.5206, longitude: 26.2425, settlementCode: 'UA56060470010041018' })).toBe(false)
+            expect(await verifyPublicLocation({ latitude: 50.5206, longitude: 26.2425, settlementCode: 'UA56060470010041018' })).toBe('conflict')
         }, 30000)
+        it('supports an international public city in the HTTP API', async () => {
+            const app = createApp(), owner = request.agent(app), suffix = String(Date.now())
+            const username = `foreign_${suffix}`
+            try {
+                expect((await owner.post('/api/auth/register').send({ username, email: `${username}@example.com`, countryCode: 'UA', phone: '+38050' + suffix.slice(-7), password: 'StrongPassword1', passwordConfirmation: 'StrongPassword1' })).status).toBe(201)
+                const buyer = (await pool.query('SELECT id FROM users WHERE username_normalized=$1', [username])).rows[0].id
+                const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
+                const listing = (await pool.query("INSERT INTO buy_requests (buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,country_code) VALUES($1,$2,'International landmark',1,'kg','UAH','Варшава','PL') RETURNING id", [buyer, category])).rows[0].id
+                const response = await owner.patch(`/api/buy-requests/${listing}`).send({ publicLocation: { latitude: 52.2297, longitude: 21.0122, settlementCode: 'osm:relation:336075', settlementName: 'Варшава', region: 'Мазовецьке воєводство', countryCode: 'PL' } })
+                expect(response.status, JSON.stringify(response.body)).toBe(200)
+                const guest = (await request(app).get(`/api/buy-requests/${listing}`)).body.buyRequest
+                expect(guest.countryCode).toBe('PL')
+                expect(guest.settlement.code).toBe('osm:relation:336075')
+            } finally { await pool.query('DELETE FROM users WHERE username_normalized=$1', [username]) }
+        }, 60000)
+        it('keeps offer delivery matching stable when the public landmark moves', async () => {
+            const app = createApp()
+            const owner = request.agent(app)
+            const suffix = String(Date.now())
+            const buyerName = `city_buyer_${suffix}`
+            const sellerName = `city_seller_${suffix}`
+            try {
+                expect((await owner.post('/api/auth/register').send({ username: buyerName, email: `${buyerName}@example.com`, countryCode: 'UA', phone: '+38050' + suffix.slice(-7), password: 'StrongPassword1', passwordConfirmation: 'StrongPassword1' })).status).toBe(201)
+                const buyer = (await pool.query('SELECT id FROM users WHERE username_normalized=$1', [buyerName])).rows[0].id
+                const seller = (await pool.query("INSERT INTO users(username,username_normalized,country_code,phone) VALUES($1,$1,'UA',$2) RETURNING id", [sellerName, '+38067' + suffix.slice(-7)])).rows[0].id
+                const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
+                const code = 'UA56060470010041018'
+                const buyerOptions = [{ method: 'SELF_PICKUP', radiusKm: 10 }]
+                const sellerOptions = [{ method: 'SELF_PICKUP', place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.62, longitude: 26.25 } } }]
+                const listing = (await pool.query("INSERT INTO buy_requests (buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,latitude,longitude,settlement_code,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES ($1,$2,'Delivery isolation test',1,'kg','UAH','Рівне',50.6199,26.2516,$3,$4,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$3,'Рівне','polygon') RETURNING id", [buyer, category, code, JSON.stringify(buyerOptions)])).rows[0].id
+                await pool.query("INSERT INTO offers(buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,1,'kg',10,'UAH','pickup',$3)", [listing, seller, JSON.stringify(sellerOptions)])
+                const offers = async () => (await owner.get(`/api/buy-requests/${listing}/offers`)).body.offers[0]
+                const before = await offers()
+                expect(before.deliveryCompatibility.status).toBe('EXACT_MATCH')
+                const move = await owner.patch(`/api/buy-requests/${listing}`).send({ publicLocation: { latitude: 50.5206, longitude: 26.2425, settlementCode: 'UA56060250010051586' } })
+                expect(move.status, JSON.stringify(move.body)).toBe(200)
+                const after = await offers()
+                expect(after.deliveryOptions).toEqual(before.deliveryOptions)
+                expect(after.deliveryCompatibility).toEqual(before.deliveryCompatibility)
+            } finally {
+                await pool.query('DELETE FROM users WHERE username_normalized=ANY($1::text[])', [[buyerName, sellerName]])
+            }
+        }, 60000)
         it('keeps historical coordinates private and searches only confirmed public points', async () => {
             const app = createApp()
             const agent = request.agent(app)
@@ -69,6 +112,8 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 expect((await pool.query('SELECT latitude,longitude,delivery_address,delivery_options FROM buy_requests WHERE id=$1', [buy])).rows[0]).toEqual(beforeDelivery)
                 expect((await request(app).get(productUrl)).body.product.settlement.code).toBe(zdolbuniv.settlementCode)
                 expect((await request(app).get(buyUrl)).body.buyRequest.settlement.code).toBe(zdolbuniv.settlementCode)
+                expect((await request(app).get(productUrl)).body.product.settlementConfirmation).toBe('reverse')
+                expect((await request(app).get(buyUrl)).body.buyRequest.settlementConfirmation).toBe('reverse')
                 const productSearch = async (code: string) => (await request(app).get('/api/products').query({ settlementCode: code })).body.products.map((item: { id: string }) => item.id)
                 const requestSearch = async (code: string) => (await request(app).get('/api/buy-requests').query({ settlementCode: code })).body.buyRequests.map((item: { id: string }) => item.id)
                 expect(await productSearch(zdolbuniv.settlementCode)).toContain(product)
@@ -77,7 +122,18 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 expect(await requestSearch(rivneCode)).not.toContain(buy)
                 const cityMarkers = await request(app).get('/api/map/markers').query({ latitude: zdolbuniv.latitude, longitude: zdolbuniv.longitude, radiusKm: 1, nearby: true, geoSettlementCode: zdolbuniv.settlementCode })
                 expect(cityMarkers.body.markers.map((item: { id: string }) => item.id)).toEqual(expect.arrayContaining([product, buy]))
-                expect((await agent.patch(productUrl).send({ publicLocation: { ...zdolbuniv, settlementCode: rivneCode } })).status).toBe(400)
+                const contradiction = await agent.patch(productUrl).send({ publicLocation: { ...zdolbuniv, settlementCode: rivneCode } })
+                expect(contradiction.status).toBe(400)
+                expect(contradiction.body.fields).toContain('publicLocationConflict')
+                const offline = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+                try {
+                    const unavailable = await agent.patch(productUrl).send({ publicLocation: zdolbuniv })
+                    expect(unavailable.status).toBe(400)
+                    expect(unavailable.body.fields).toContain('publicLocation')
+                    expect((await agent.patch(productUrl).send({ publicLocation: { ...zdolbuniv, confirmCity: true } })).status).toBe(200)
+                    expect((await request(app).get(productUrl)).body.product.settlementConfirmation).toBe('owner')
+                    expect((await agent.patch(productUrl).send({ publicLocation: { ...zdolbuniv, settlementCode: rivneCode, confirmCity: true } })).status).toBe(400)
+                } finally { offline.mockRestore() }
                 expect((await agent.patch(buyUrl).send({ publicLocation: null })).status).toBe(200)
                 expect((await request(app).get(buyUrl)).body.buyRequest.coordinates).toBeNull()
             } finally {

@@ -88,7 +88,7 @@ const asDateOrNull = (value: unknown): string | null => {
     return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-const requestSelect = `SELECT count(*) OVER() AS total_count, r.*, public_point.geo_area AS public_geo_area, public_point.settlement_code AS public_settlement_code, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index, u.username AS buyer_username,
+const requestSelect = `SELECT count(*) OVER() AS total_count, r.*, public_point.geo_area AS public_geo_area, public_point.settlement_code AS public_settlement_code, public_point.confirmation AS public_confirmation, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index, u.username AS buyer_username,
     (SELECT count(*)::int FROM offers ro WHERE ro.buy_request_id = r.id) AS offer_count,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('url', rp.url, 'alt', rp.alt) ORDER BY rp.sort_order, rp.id) FROM buy_request_photos rp WHERE rp.buy_request_id = r.id), '[]'::jsonb) AS photos
     FROM buy_requests r JOIN categories c ON c.id = r.category_id JOIN users u ON u.id = r.buyer_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${requestPublicLocationSql}`
@@ -146,6 +146,7 @@ interface BuyRequestRow {
     longitude: string | number | null
     public_geo_area: string | null
     public_settlement_code: string | null
+    public_confirmation: string | null
     public_latitude: string | number | null
     public_longitude: string | number | null
     show_exact_location: boolean
@@ -224,7 +225,7 @@ const requestDto = (row: BuyRequestRow, includeAddress = false) => ({
     countryCode: row.public_settlement_code ? 'UA' : null, ...(includeAddress ? { deliveryCountryCode: row.country_code } : {}), receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
     mapLocationMode: row.map_location_mode,
     ...(includeAddress ? { deliveryGeoArea: row.geo_area, deliverySettlement: getSettlement(row.settlement_code) } : {}),
-    geoArea: row.public_geo_area ?? '', settlement: getSettlement(row.public_settlement_code), coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
+    geoArea: row.public_geo_area ?? '', settlement: getSettlement(row.public_settlement_code), settlementConfirmation: row.public_confirmation, coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
     createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
 })
 const deliveryPlace = (code: string | null, latitude: number | string | null, longitude: number | string | null): DeliveryPlace => ({
@@ -270,7 +271,8 @@ const validateAcceptance = (
 export const createBuyRequest = async (user: AuthUser, input: Record<string, unknown>) => {
     const errors = validateBuyRequestInput(input)
     if (errors.length) return invalid(errors)
-    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
+    const publicConfirmation = 'publicLocation' in input ? await verifyPublicLocation(input.publicLocation as PublicLocation | null) : 'none'
+    if (!publicConfirmation || publicConfirmation === 'conflict') return invalid([publicConfirmation === 'conflict' ? 'publicLocationConflict' : 'publicLocation'])
     if (!postalTermsDefined(input.deliveryOptions as DeliveryOption[] | undefined)) return invalid(['deliveryOptions'])
     if (Array.isArray(input.photos) && input.photos.some((photo: PhotoUpload) => photo.url)) return invalid(['photos'])
     if (!(await categoryExists(pool, input.categoryId as string))) return { status: 400, body: { error: 'CATEGORY_NOT_AVAILABLE' } }
@@ -309,7 +311,7 @@ export const createBuyRequest = async (user: AuthUser, input: Record<string, unk
         [user.id, input.categoryId, input.productId ?? null, String(input.title).trim(), input.description ?? '', input.quantity, input.unit, input.currency, exactPrice ?? minPrice, exactPrice ?? maxPrice, deliveryRequired, preferredDelivery, String(input.geoArea).trim(), input.address ?? null, latitude, longitude, deadline, input.settlementCode ?? null, input.addressVisibility ?? 'private', input.mapLocationMode ?? 'profile', input.fulfillmentMode ?? 'single_seller', input.countryCode ?? 'UA', receiptMethod, input.deliveryOptions === undefined ? null : JSON.stringify(input.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
     )
     requestId = created.rows[0].id
-    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', requestId, input.publicLocation as PublicLocation | null)
+    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', requestId, input.publicLocation as PublicLocation | null, publicConfirmation)
     if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'buy_request', requestId, JSON.stringify({ suggestions: assessment.suggestions })])
     if (duplicates.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'buy_request', requestId, JSON.stringify(duplicates.notice)])
     if (Array.isArray(input.photos)) await saveRequestPhotos(client, requestId, input.photos as PhotoUpload[], storedPhotos)
@@ -370,7 +372,8 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if (getSettlement(input.settlementCode) && !('geoArea' in input)) input = { ...input, geoArea: getSettlement(input.settlementCode)!.name }
     const errors = validateBuyRequestInput(input, true)
     if (errors.length) return invalid(errors)
-    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
+    const publicConfirmation = 'publicLocation' in input ? await verifyPublicLocation(input.publicLocation as PublicLocation | null) : 'none'
+    if (!publicConfirmation || publicConfirmation === 'conflict') return invalid([publicConfirmation === 'conflict' ? 'publicLocationConflict' : 'publicLocation'])
     const normalizedInput = { ...input }
     if (input.receiptMethod !== undefined) {
         normalizedInput.deliveryRequired = input.receiptMethod === 'SELLER_DELIVERY'
@@ -441,7 +444,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     const closedAt = privacyOnlyRevoke ? 'closed_at' : "CASE WHEN status = 'cancelled' THEN now() ELSE closed_at END"
     const result = await client.query(`UPDATE buy_requests SET ${assignments.length ? assignments.join(', ') + ', ' : ''}closed_at = ${closedAt}, updated_at = now() WHERE id = ${idParam} AND buyer_id = ${ownerParam} AND ${editableStatus} RETURNING id`, values)
     if (!result.rowCount) return { status: 404, body: { error: 'BUY_REQUEST_NOT_FOUND' } }
-    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', id, input.publicLocation as PublicLocation | null)
+    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', id, input.publicLocation as PublicLocation | null, publicConfirmation)
     if (duplicateNotice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'buy_request', id, JSON.stringify(duplicateNotice)])
     if (categoryWarning) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'buy_request', id, JSON.stringify({ suggestions: categoryWarning.suggestions })])
     if (Array.isArray(input.photos)) {

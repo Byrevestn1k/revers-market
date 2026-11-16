@@ -25,7 +25,7 @@ type ProductRow = {
     settlement_code?: string | null
     delivery_geo_zone: string; delivery_settlement_code: string | null
     public_address?: string | null
-    public_latitude: number | string | null; public_longitude: number | string | null; show_exact_location: boolean
+    public_latitude: number | string | null; public_longitude: number | string | null; public_confirmation: string | null; show_exact_location: boolean
     id: string; owner_id: string; owner_username: string; category_id: string; category_code: string; category_name: string; category_image_index: number | null
     title: string; description: string; quantity: string | number; unit: string; price: string | number; currency: string
     delivery_mode: string; delivery_options: import('./delivery-compatibility.js').DeliveryOption[] | null; geo_zone: string; pickup_address: string | null; address_visibility: 'private' | 'public'; map_location_mode: 'profile' | 'pin' | 'address' | 'approximate'; latitude: string | number | null; longitude: string | number | null
@@ -56,6 +56,7 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
     geoZone: row.geo_zone ?? '',
     ...(includeAddress ? { deliveryGeoZone: row.delivery_geo_zone, deliverySettlement: getSettlement(row.delivery_settlement_code) } : {}),
     settlement: getSettlement(row.settlement_code),
+    settlementConfirmation: row.public_confirmation,
     ...(row.public_address ? { publicAddress: row.public_address } : {}),
     addressVisibility: row.address_visibility,
     mapLocationMode: row.map_location_mode,
@@ -70,7 +71,7 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
 
 const productSelect = `
     SELECT count(*) OVER() AS total_count, p.id, p.owner_id, u.username AS owner_username, p.category_id, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index,
-           NULL AS public_address, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, p.show_exact_location,
+           NULL AS public_address, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, public_point.confirmation AS public_confirmation, p.show_exact_location,
            p.title, p.description, p.attributes, p.quantity, p.reserved_quantity, p.unit, p.price, p.currency, p.delivery_mode, p.delivery_options, p.geo_zone AS delivery_geo_zone, p.settlement_code AS delivery_settlement_code, public_point.geo_zone AS geo_zone,
            public_point.settlement_code AS settlement_code, p.latitude, p.longitude, p.pickup_address, p.address_visibility, p.map_location_mode, p.status, p.expires_at, p.created_at, p.updated_at
     FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${listingPublicLocationSql('p', 'geo_zone')}`
@@ -136,7 +137,8 @@ export const listPopularCategories = async () => {
 export const createProduct = async (user: AuthUser, input: Record<string, unknown>) => {
     const errors = validateProductInput(input)
     if (errors.length) return invalid(errors)
-    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
+    const publicConfirmation = 'publicLocation' in input ? await verifyPublicLocation(input.publicLocation as PublicLocation | null) : 'none'
+    if (!publicConfirmation || publicConfirmation === 'conflict') return invalid([publicConfirmation === 'conflict' ? 'publicLocationConflict' : 'publicLocation'])
     if (!postalTermsDefined(input.deliveryOptions as DeliveryOption[] | undefined)) return invalid(['deliveryOptions'])
     if (input.deliveryMode === 'carrier' && !(input.deliveryOptions as DeliveryOption[] | undefined)?.some(option => option.method === 'POSTAL_DELIVERY' && option.postalOperators?.length)) return invalid(['deliveryOptions'])
     if (!await verifiedDeliveryOptions(input.deliveryOptions as ProductInput['deliveryOptions'])) return invalid(['deliveryOptions'])
@@ -157,7 +159,7 @@ export const createProduct = async (user: AuthUser, input: Record<string, unknow
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id`,
             [user.id, product.categoryId, product.title.trim(), product.description ?? '', product.quantity, product.unit, product.price, product.currency, product.deliveryMode, product.geoZone.trim(), product.latitude ?? null, product.longitude ?? null, product.status ?? 'draft', product.expiresAt ?? null, product.address?.trim() || null, product.settlementCode ?? null, product.addressVisibility ?? 'private', product.mapLocationMode ?? 'profile', product.deliveryOptions === undefined ? null : JSON.stringify(product.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
         )
-        if ('publicLocation' in input) await savePublicLocation(client, 'products', result.rows[0].id, input.publicLocation as PublicLocation | null)
+        if ('publicLocation' in input) await savePublicLocation(client, 'products', result.rows[0].id, input.publicLocation as PublicLocation | null, publicConfirmation)
         await writePhotos(client, result.rows[0].id, product.photos, storedPhotos)
         if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', result.rows[0].id, JSON.stringify({ suggestions: assessment.suggestions })])
         if (duplicates?.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'product', result.rows[0].id, JSON.stringify(duplicates.notice)])
@@ -248,7 +250,8 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
     if (getSettlement(input.settlementCode) && !('geoZone' in input)) input = { ...input, geoZone: getSettlement(input.settlementCode)!.name }
     const errors = validateProductInput(input, true)
     if (errors.length) return invalid(errors)
-    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
+    const publicConfirmation = 'publicLocation' in input ? await verifyPublicLocation(input.publicLocation as PublicLocation | null) : 'none'
+    if (!publicConfirmation || publicConfirmation === 'conflict') return invalid([publicConfirmation === 'conflict' ? 'publicLocationConflict' : 'publicLocation'])
     const allowed: Record<string, string> = { showExactLocation: 'show_exact_location', categoryId: 'category_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'quantity', unit: 'unit', price: 'price', currency: 'currency', deliveryMode: 'delivery_mode', deliveryOptions: 'delivery_options', geoZone: 'geo_zone', settlementCode: 'settlement_code', address: 'pickup_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', status: 'status', expiresAt: 'expires_at' }
     const entries = Object.entries(input).filter(([key]) => key in allowed)
     if (!entries.length && !('photos' in input) && !('publicLocation' in input)) return invalid(['product'])
@@ -307,7 +310,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
         }
         if (duplicates?.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'product', id, JSON.stringify(duplicates.notice)])
         if (categoryWarning) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', id, JSON.stringify({ suggestions: categoryWarning.suggestions })])
-        if ('publicLocation' in input) await savePublicLocation(client, 'products', id, input.publicLocation as PublicLocation | null)
+        if ('publicLocation' in input) await savePublicLocation(client, 'products', id, input.publicLocation as PublicLocation | null, publicConfirmation)
         if ('photos' in input) {
             const oldPhotos = await client.query<PhotoRow>('SELECT id, storage_key, url, alt, sort_order FROM product_photos WHERE product_id = $1 ORDER BY sort_order, id', [id])
             const photos = input.photos as NonNullable<ProductInput['photos']>
