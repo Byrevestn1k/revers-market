@@ -60,7 +60,7 @@ export const validateProductInput = (input: Record<string, unknown>, partial = f
     if (input.mapLocationMode !== undefined && !['profile', 'pin', 'address', 'approximate'].includes(String(input.mapLocationMode))) errors.push('mapLocationMode')
     if (input.addressVisibility === 'public' && input.addressVisibilityConsent !== true) errors.push('addressVisibilityConsent')
     if (input.addressVisibility === 'public' && (typeof input.address !== 'string' || !input.address.trim() || typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('addressVisibility')
-    if (['pin', 'address'].includes(String(input.mapLocationMode)) && (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('mapLocationMode')
+    if (['pin', 'address'].includes(String(input.mapLocationMode)) && !input.publicLocation && (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('mapLocationMode')
     if (input.mapLocationMode === 'address' && (typeof input.address !== 'string' || !input.address.trim())) errors.push('mapLocationMode')
     if (input.latitude !== undefined && (input.latitude !== null && (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || input.latitude < -90 || input.latitude > 90))) errors.push('latitude')
     if (input.longitude !== undefined && (input.longitude !== null && (typeof input.longitude !== 'number' || !Number.isFinite(input.longitude) || input.longitude < -180 || input.longitude > 180))) errors.push('longitude')

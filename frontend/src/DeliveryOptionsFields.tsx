@@ -5,7 +5,7 @@ import type { Settlement } from './settlement-model';
 import { useRef } from 'react';
 
 export type DeliveryMethod = 'SELF_PICKUP' | 'SELLER_DELIVERY' | 'POSTAL_DELIVERY' | 'FLEXIBLE';
-export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: { latitude: number; longitude: number } | null };
+export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: { latitude: number; longitude: number } | null; precision?: 'exact'; confirmCity?: boolean };
 export type PostalOperator = 'NOVA_POSHTA' | 'UKRPOSHTA';
 export type DeliveryOption = { method: DeliveryMethod; radiusKm?: number; region?: string; regions?: string[]; nationwide?: boolean; place?: DeliveryPlace; postalOperators?: PostalOperator[] };
 const postalOperators: Record<PostalOperator, string> = { NOVA_POSHTA: 'Нова пошта', UKRPOSHTA: 'Укрпошта' };
@@ -24,8 +24,8 @@ export const deliveryOptionsLabel = (options: DeliveryOption[] | null | undefine
   return labels[option.method] + (territory ? ` — ${territory}` : '') + (operators ? ` (${operators})` : '');
 }).join('; ') : 'Умови отримання потрібно уточнити';
 
-export default function DeliveryOptionsFields({ role, value, onChange, ownPlace = false, disabled = false, maxOptions = 4, sourceOptions, destination }: {
-  role: 'buyer' | 'seller'; value: DeliveryOption[]; onChange: (next: DeliveryOption[]) => void; ownPlace?: boolean; disabled?: boolean; maxOptions?: number; sourceOptions?: DeliveryOption[]; destination?: string;
+export default function DeliveryOptionsFields({ role, value, onChange, ownPlace = false, disabled = false, maxOptions = 4, sourceOptions, destination, basePlace }: {
+  role: 'buyer' | 'seller'; value: DeliveryOption[]; onChange: (next: DeliveryOption[]) => void; ownPlace?: boolean; disabled?: boolean; maxOptions?: number; sourceOptions?: DeliveryOption[]; destination?: string; basePlace?: DeliveryPlace | null;
 }) {
   const previousSelection = useRef<DeliveryOption[] | null>(null);
   const flexible = value.some(option => option.method === 'FLEXIBLE');
@@ -42,8 +42,8 @@ export default function DeliveryOptionsFields({ role, value, onChange, ownPlace 
       }
       return;
     }
-    const initial: DeliveryOption = sourceOptions?.find(option => option.method === method) ?? (method === 'SELF_PICKUP' && role === 'buyer' || method === 'SELLER_DELIVERY' && role === 'seller' ? { method, radiusKm: 1 }
-      : method === 'POSTAL_DELIVERY' && role === 'seller' ? { method, nationwide: true } : { method });
+    const initial: DeliveryOption = sourceOptions?.find(option => option.method === method) ?? (method === 'SELF_PICKUP' && role === 'buyer' || method === 'SELLER_DELIVERY' && role === 'seller' ? { method, radiusKm: 1, ...(basePlace ? { place: { ...basePlace } } : {}) }
+      : method === 'POSTAL_DELIVERY' && role === 'seller' ? { method, nationwide: true } : { method, ...((method === 'SELF_PICKUP' && role === 'seller' || method === 'SELLER_DELIVERY' && role === 'buyer') && basePlace ? { place: { ...basePlace } } : {}) });
     onChange(enabled ? maxOptions === 1 ? [initial] : [...value, initial] : value.filter(option => option.method !== method));
   };
   const addRegion = (method: DeliveryMethod, region: string | null) => {
@@ -54,8 +54,10 @@ export default function DeliveryOptionsFields({ role, value, onChange, ownPlace 
     else if (!current.regions?.includes(region)) update(method, { regions: [...(current.regions ?? []), region], nationwide: undefined, radiusKm: undefined });
   };
   const place = (method: DeliveryMethod, option: DeliveryOption) => ownPlace && (method === 'SELF_PICKUP' || method === 'SELLER_DELIVERY') ? <div className="delivery-place">
-    <SettlementPicker value={null} legacyName={option.place?.settlementCode ? 'Населений пункт вибрано' : ''} label="Місце продавця" onChange={(settlement: Settlement | null) => update(method, { place: { settlementCode: settlement?.code ?? null, region: settlement?.region ?? null, publicPoint: null } })} />
-    {(method === 'SELF_PICKUP' || option.radiusKm !== undefined && option.radiusKm > 0) && <><p className="listing-location-note">Оберіть на мапі публічну приблизну точку, від якої рахувати радіус.</p><LocationPointPicker point={option.place?.publicPoint ?? null} onChange={point => update(method, { place: { settlementCode: option.place?.settlementCode ?? null, region: option.place?.region ?? null, publicPoint: { latitude: Number(point.latitude.toFixed(2)), longitude: Number(point.longitude.toFixed(2)) } } })} /></>}
+    <SettlementPicker value={null} legacyName={option.place?.settlementCode ? 'Населений пункт вибрано' : ''} label="Місто центру доставки" onChange={(settlement: Settlement | null) => update(method, { place: { settlementCode: settlement?.code ?? null, region: settlement?.region ?? null, publicPoint: option.place?.publicPoint ?? null, precision: 'exact' } })} />
+    <p className="listing-location-note">Центр доставки є публічним орієнтиром. Його можна змінити окремо від місця оголошення; точну адресу учасники узгоджують приватно.</p>
+    <div style={disabled ? { pointerEvents: 'none' } : undefined} aria-disabled={disabled}><LocationPointPicker point={option.place?.publicPoint ?? null} onChange={point => update(method, { place: { settlementCode: option.place?.settlementCode ?? null, region: option.place?.region ?? null, publicPoint: point, precision: 'exact' } })} /></div>
+    {option.place?.settlementCode && <label><input type="checkbox" checked={option.place.confirmCity === true} onChange={event => update(method, { place: { ...option.place!, confirmCity: event.target.checked } })} />Підтверджую місто центру, якщо його неможливо визначити автоматично</label>}
   </div> : null;
   return <fieldset className="listing-section" data-guide="delivery-options" disabled={disabled}><legend>Способи отримання</legend>
     <p className="listing-location-note">Можна вибрати декілька способів. Точний збіг враховує територію кожного способу.</p>

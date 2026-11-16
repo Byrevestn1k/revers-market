@@ -10,7 +10,7 @@ import { settlementAdministrativeBoundary } from './city-boundaries.js';
 import { categoryFilterSql } from './category-filter.js';
 import { MapService } from './map-service.js';
 import { postalTermsDefined, validateDeliveryOptions, type DeliveryOption } from './delivery-compatibility.js';
-import { verifiedDeliveryOptions, verifiedOptionsForMatching, verifiedSettlementPoint, verifiedSubscriptionCenter } from './delivery-geography.js';
+import { verifiedDeliveryOptions, verifiedOptionsForMatching, verifiedSubscriptionCenter } from './delivery-geography.js';
 
 type Queryable = Pick<PoolClient, 'query'>;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -112,7 +112,7 @@ const matchRequest = (row: any): MatchRequest => {
 };
 const verifiedMatchRequest = async (row: any): Promise<MatchRequest> => {
   const request = matchRequest(row);
-  return { ...request, verifiedPoint: await verifiedSettlementPoint(request.settlementCode, request.publicPoint, 1.5) };
+  return { ...request, deliveryOptions: await verifiedOptionsForMatching(request.deliveryOptions), verifiedPoint: Boolean(request.publicPoint && row.public_confirmation) };
 };
 const verifiedCriteria = async (subscription: DemandSubscription): Promise<DemandCriteria> => ({
   ...subscription,
@@ -126,7 +126,7 @@ const matchingRequests = async (subscription: DemandSubscription, user: AuthUser
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,
-      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.exact AS exact_location
+      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.confirmation AS public_confirmation, public_point.exact AS exact_location
       FROM buy_requests r JOIN users u ON u.id = r.buyer_id JOIN categories c ON c.id = r.category_id
       ${requestPublicLocationSql}
       WHERE NOT r.moderation_hidden AND r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')
@@ -222,7 +222,7 @@ export const notifyDemandSubscriptions = async (queryable: Queryable, requestId:
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,
-      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.exact AS exact_location
+      public_point.latitude::float8 AS public_latitude, public_point.longitude::float8 AS public_longitude, public_point.confirmation AS public_confirmation, public_point.exact AS exact_location
       FROM buy_requests r JOIN users u ON u.id = r.buyer_id ${requestPublicLocationSql}
       WHERE NOT r.moderation_hidden AND r.id = $1 AND r.status = 'open'`, [requestId]);
   if (!request.rowCount) return;

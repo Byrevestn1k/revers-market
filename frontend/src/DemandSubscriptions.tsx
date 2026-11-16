@@ -6,7 +6,7 @@ import './demand-subscriptions.css';
 import SubscriptionCriteriaFields from './SubscriptionCriteriaFields';
 import { countryName, criteriaDraft, criteriaPayload, emptyCriteria, type CriteriaDraft, type SubscriptionCriteria } from './subscription-criteria';
 import { unitLabel, currencyLabel } from './listing-options';
-import { deliveryOptionsLabel } from './DeliveryOptionsFields';
+import { deliveryOptionsLabel, type DeliveryPlace } from './DeliveryOptionsFields';
 
 type Subscription = Partial<SubscriptionCriteria> & { id: string; matchCount?: number; category: { id: string; name: string }; region: string | null; active: boolean };
 type Http = (path: string, options?: RequestInit) => Promise<unknown>;
@@ -22,6 +22,8 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<Subscription | null>(null);
+  const [basePoint, setBasePoint] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [basePlace, setBasePlace] = useState<DeliveryPlace | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -33,6 +35,17 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
     finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void http('/api/profile/me').then(result => {
+      const profile = (result as { profile?: { settlement?: { code: string; region: string } | null; mapLocation?: { mode?: string; latitude?: number | null; longitude?: number | null } } }).profile;
+      const point = profile?.mapLocation;
+      if (point?.mode !== 'approximate' && typeof point?.latitude === 'number' && typeof point.longitude === 'number') {
+        const publicPoint = { latitude: point.latitude, longitude: point.longitude };
+        setBasePoint(publicPoint);
+        if (profile?.settlement) setBasePlace({ settlementCode: profile.settlement.code, region: profile.settlement.region, publicPoint, precision: 'exact' });
+      }
+    }).catch(() => {});
+  }, []);
 
   const mutate = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -48,6 +61,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
     if (!draft.categoryId) { setError('Оберіть категорію або підкатегорію.'); return; }
     if (!draft.deliveryOptions.length) { setError('Оберіть хоча б один спосіб передачі товару.'); return; }
     if (!draft.countryCodes.length && !draft.regions.length && !draft.settlements.length) { setError('Оберіть країну, область або місто.'); return; }
+    if (draft.radiusEnabled && (!draft.center || !Number.isFinite(Number(draft.radiusKm)) || Number(draft.radiusKm) < 1 || Number(draft.radiusKm) > 200)) { setError('Оберіть точку та радіус від 1 до 200 км.'); return; }
     if ((draft.minQuantity !== '' || draft.maxQuantity !== '' || draft.minPrice !== '' || draft.maxPrice !== '') && !draft.unit) { setError('Оберіть одиницю кількості та ціни.'); return; }
     if ((draft.minPrice !== '' || draft.maxPrice !== '') && !draft.currency) { setError('Оберіть валюту ціни.'); return; }
     void mutate(async () => {
@@ -85,8 +99,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
         <h2>{draft.id ? 'Редагування підписки' : 'Нова підписка'}</h2>
         <fieldset disabled={busy}>
           <CategoryPicker categories={categories} value={draft.categoryId} onChange={categoryId => { setDraft({ ...draft, categoryId }); setError(''); }} label="Категорія або підкатегорія" inlineTree />
-          {draft.id && subscriptions.find(item => item.id === draft.id)?.radiusKm != null && <p className="subscription-hint">Ця підписка має старий радіус від точки. Після збереження його замінять вибрані тут території. Для пошуку поблизу міст оберіть міста та врахування передмістя.</p>}
-          <SubscriptionCriteriaFields value={draft} onChange={criteria => { setDraft({ ...draft, ...criteria }); setError(''); }} />
+          <SubscriptionCriteriaFields value={draft} basePoint={basePoint} basePlace={basePlace} onChange={criteria => { setDraft({ ...draft, ...criteria }); setError(''); }} />
           <label className="subscription-active"><input type="checkbox" checked={draft.active} onChange={event => setDraft({ ...draft, active: event.target.checked })} /> Активна підписка</label>
           <div className="subscription-actions"><button className="primary-button" disabled={!categories.length}>{busy ? 'Збереження…' : 'Зберегти підписку'}</button><button type="button" className="outline-button" onClick={() => { setDraft(null); setError(''); }}>Скасувати</button></div>
         </fieldset>

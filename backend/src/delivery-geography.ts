@@ -2,6 +2,7 @@ import { cityBoundary, settlementAdministrativeBoundary, withinCityOrDistance } 
 import type { MapPoint } from './map-service.js';
 import { getSettlement, listSettlementRegions, normalizeSettlementName, resolvePublicSettlement } from './settlements.js';
 import type { DeliveryOption, DeliveryPlace } from './delivery-compatibility.js';
+import { verifyPublicLocation } from './public-location.js';
 
 const regions = new Set(listSettlementRegions().regions);
 const validPoint = (point: MapPoint | null): point is MapPoint => Boolean(point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
@@ -47,7 +48,10 @@ export async function verifiedInputPoint(input: { settlementCode?: unknown; labe
 export async function verifiedSubscriptionCenter(center: MapPoint | null, settlementCodes: string[], selectedRegions: string[], countryCodes: string[]): Promise<boolean> {
   if (!center) return true;
   if (!validPoint(center)) return false;
-  for (const code of settlementCodes) if (await verifiedSettlementPoint(code, center)) return true;
+  for (const code of settlementCodes) {
+    const result = await verifyPublicLocation({ ...center, settlementCode: code });
+    if (result === 'polygon' || result === 'reverse') return true;
+  }
   const address = await reverseAddress(center);
   return Boolean(address && (selectedRegions.includes(address.region ?? '') || countryCodes.includes('UA')));
 }
@@ -55,12 +59,16 @@ export async function verifiedSubscriptionCenter(center: MapPoint | null, settle
 export async function verifiedDeliveryOptions(options: DeliveryOption[] | null | undefined): Promise<boolean> {
   if (!options) return true;
   for (const option of options) {
-    if (option.place?.publicPoint && !await verifiedSettlementPoint(option.place.settlementCode, option.place.publicPoint, 1.5)) return false;
+    if (option.place?.publicPoint && !(await verifiedDeliveryPlace(option.place)).verifiedPoint) return false;
   }
   return true;
 }
 
 export async function verifiedDeliveryPlace(place: DeliveryPlace): Promise<DeliveryPlace> {
+  if (place.precision === 'exact' && place.settlementCode && place.publicPoint) {
+    const result = await verifyPublicLocation({ ...place.publicPoint, settlementCode: place.settlementCode, confirmCity: place.confirmCity });
+    return { ...place, verifiedPoint: result === 'polygon' || result === 'reverse' || result === 'owner' };
+  }
   return { ...place, verifiedPoint: await verifiedSettlementPoint(place.settlementCode, place.publicPoint, 1.5) };
 }
 

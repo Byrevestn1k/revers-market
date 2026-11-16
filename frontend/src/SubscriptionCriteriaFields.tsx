@@ -3,15 +3,18 @@ import { CURRENCIES, LISTING_UNITS } from './listing-options';
 import SettlementPicker from './SettlementPicker';
 import { settlementLabel } from './settlement-model';
 import { countryName, type CriteriaDraft } from './subscription-criteria';
-import DeliveryOptionsFields from './DeliveryOptionsFields';
+import DeliveryOptionsFields, { type DeliveryPlace } from './DeliveryOptionsFields';
+import LocationPointPicker from './LocationPointPicker';
 
-export default function SubscriptionCriteriaFields({ value, onChange }: {
-  value: CriteriaDraft; onChange: (value: CriteriaDraft) => void;
+export default function SubscriptionCriteriaFields({ value, onChange, basePoint, basePlace }: {
+  value: CriteriaDraft; onChange: (value: CriteriaDraft) => void; basePoint?: { latitude: number; longitude: number } | null; basePlace?: DeliveryPlace | null;
 }) {
   const [message, setMessage] = useState('');
   const change = (patch: Partial<CriteriaDraft>) => { setMessage(''); onChange({ ...value, ...patch }); };
   return <>
     <div className="subscription-criteria-section"><h3>Географія</h3>
+      <label><input type="checkbox" checked={value.radiusEnabled} onChange={event => change({ radiusEnabled: event.target.checked, center: event.target.checked ? value.center ?? basePoint ?? null : value.center })} /> Шукати в радіусі від вибраної точки</label>
+      {value.radiusEnabled && <><p className="subscription-hint">Точка зберігається тільки для цієї підписки. Зміна профілю не змінить її.</p>{basePoint && <button type="button" onClick={() => change({ center: { ...basePoint } })}>Використати базову точку профілю</button>}<LocationPointPicker point={value.center} onChange={center => change({ center })} /><label>Радіус, км<input type="number" min="1" max="200" step="1" value={value.radiusKm} onChange={event => change({ radiusKm: event.target.value })} /></label></>}
       <p className="subscription-hint">Достатньо країни, області або одного міста. Область і міста з інших областей об’єднуються: підходить збіг із будь-якою вибраною територією.</p>
       <SettlementPicker value={null} territoryMode allowNationwide label="Країна, область або населений пункт" onCountryChange={code => {
         if (value.countryCodes.includes(code)) { setMessage('Цю країну вже вибрано.'); return; }
@@ -56,7 +59,7 @@ export default function SubscriptionCriteriaFields({ value, onChange }: {
       <label>Валюта<select value={value.currency} onChange={event => change({ currency: event.target.value })}><option value="">Не обмежувати</option>{CURRENCIES.map(currency => <option key={currency}>{currency}</option>)}</select></label>
       <p className="subscription-hint">Числові межі потребують одиниці; ціна також потребує валюти. Кілограми й тонни перераховуються. Валюти не конвертуються. Якщо покупець не вказав бюджет, ціну можна узгодити — такий запит також підходить.</p>
     </div>
-    <div className="subscription-criteria-section"><h3>Доступні способи передачі</h3><DeliveryOptionsFields role="seller" value={value.deliveryOptions} onChange={deliveryOptions => change({ deliveryOptions })} ownPlace /></div>
+    <div className="subscription-criteria-section"><h3>Доступні способи передачі</h3><DeliveryOptionsFields role="seller" value={value.deliveryOptions} onChange={deliveryOptions => change({ deliveryOptions })} ownPlace basePlace={basePlace} /></div>
     {message && <p className="form-error" role="alert">{message}</p>}
   </>;
 }

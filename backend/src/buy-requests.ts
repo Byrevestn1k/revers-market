@@ -6,7 +6,7 @@ import type { AuthUser } from './auth.js'
 import { pool } from './db/client.js'
 import { validateBuyRequestInput, validateOfferInput } from './buy-request-validation.js'
 import { currencyLabel } from './currency-label.js'
-import { listingPublicLocationSql, requestPublicLocationSql } from './request-public-location.js'
+import { requestPublicLocationSql } from './request-public-location.js'
 import { createOrderConversation } from './order-service.js'
 import { refreshRequestQuantities } from './request-quantities.js'
 import { audit, createNotification, usersAreBlocked } from './community-service.js'
@@ -95,8 +95,8 @@ const requestSelect = `SELECT count(*) OVER() AS total_count, r.*, public_point.
 const offerSelect = `SELECT o.*, o.xmin::text AS revision, u.username AS seller_username, p.title AS product_title, r.title AS request_title, r.description AS request_description,
     r.category_id, r.attributes AS request_attributes, r.requested_quantity AS request_quantity, r.unit AS request_unit, r.min_unit_price AS request_min_price, r.max_unit_price AS request_max_price,
     r.preferred_delivery AS request_delivery, r.receipt_method AS request_receipt_method, r.delivery_options AS request_delivery_options,
-    r.settlement_code AS request_settlement_code, request_point.latitude AS request_latitude, request_point.longitude AS request_longitude,
-    p.settlement_code AS product_settlement_code, product_point.latitude AS product_latitude, product_point.longitude AS product_longitude,
+    r.settlement_code AS request_settlement_code, NULL::numeric AS request_latitude, NULL::numeric AS request_longitude,
+    p.settlement_code AS product_settlement_code, NULL::numeric AS product_latitude, NULL::numeric AS product_longitude,
     r.status AS request_status,
     c.name AS request_category_name, c.image_index AS request_category_image_index,
     (SELECT round(avg(rv.rating), 2) FROM reviews rv JOIN orders d ON d.id = rv.order_id WHERE rv.reviewee_id = u.id AND rv.published_at IS NOT NULL AND d.status <> 'cancelled' AND d.seller_id = u.id AND d.buyer_id = rv.reviewer_id) AS seller_rating,
@@ -107,7 +107,7 @@ const offerSelect = `SELECT o.*, o.xmin::text AS revision, u.username AS seller_
     EXISTS (SELECT 1 FROM negotiation_proposals np WHERE np.offer_id = o.id AND np.status = 'pending' AND np.created_by <> o.seller_id) AS pending_negotiation,
     EXISTS (SELECT 1 FROM orders so WHERE so.offer_id = o.id AND so.status = 'selected') AS waiting_confirmation,
     (SELECT count(*)::int FROM orders d WHERE (d.seller_id = u.id OR d.buyer_id = u.id) AND d.status = 'completed' AND d.buyer_completed_at IS NOT NULL AND d.seller_completed_at IS NOT NULL) AS seller_deals
-    FROM offers o JOIN users u ON u.id = o.seller_id JOIN buy_requests r ON r.id = o.buy_request_id JOIN categories c ON c.id = r.category_id LEFT JOIN products p ON p.id = o.product_id ${listingPublicLocationSql('r', 'geo_area', 'request_point')} ${listingPublicLocationSql('p', 'geo_zone', 'product_point')}`
+    FROM offers o JOIN users u ON u.id = o.seller_id JOIN buy_requests r ON r.id = o.buy_request_id JOIN categories c ON c.id = r.category_id LEFT JOIN products p ON p.id = o.product_id`
 
 interface BuyRequestRow {
     attributes: Record<string, unknown>
@@ -149,7 +149,7 @@ interface BuyRequestRow {
     public_confirmation: string | null
     public_latitude: string | number | null
     public_longitude: string | number | null
-    show_exact_location: boolean
+
     deadline: Date | null
     status: string
     created_at: Date
@@ -221,7 +221,7 @@ const requestDto = (row: BuyRequestRow, includeAddress = false) => ({
     quantity: Number(row.requested_quantity), fulfilledQuantity: Number(row.fulfilled_quantity), selectedQuantity: Number(row.selected_quantity ?? 0), completedQuantity: Number(row.completed_quantity ?? row.fulfilled_quantity), remainingQuantity: Number(row.requested_quantity) - Number(row.selected_quantity ?? 0) - Number(row.completed_quantity ?? row.fulfilled_quantity), fulfillmentMode: row.fulfillment_mode, unit: row.unit,
     price: { min: number(row.min_unit_price), max: number(row.max_unit_price), currency: row.currency },
     delivery: { required: row.delivery_required, preferred: row.preferred_delivery, address: includeAddress ? row.delivery_address : null },
-    addressVisibility: row.address_visibility, showExactLocation: row.show_exact_location,
+    addressVisibility: row.address_visibility,
     countryCode: row.public_settlement_code ? 'UA' : null, ...(includeAddress ? { deliveryCountryCode: row.country_code } : {}), receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
     mapLocationMode: row.map_location_mode,
     ...(includeAddress ? { deliveryGeoArea: row.geo_area, deliverySettlement: getSettlement(row.settlement_code) } : {}),
@@ -240,7 +240,7 @@ const offerDto = async (row: OfferRow) => ({
     quantity: Number(row.offered_quantity), acceptedQuantity: Number(row.accepted_quantity), unit: row.unit,
     price: { amount: Number(row.unit_price), currency: row.currency }, delivery: row.delivery, deliveryOptions: row.delivery_options, note: row.note,
     deliveryCompatibility: matchDelivery(
-        { options: row.request_delivery_options, place: await verifiedDeliveryPlace(deliveryPlace(row.request_settlement_code, row.request_latitude, row.request_longitude)) },
+        { options: await verifiedOptionsForMatching(row.request_delivery_options), place: await verifiedDeliveryPlace(deliveryPlace(row.request_settlement_code, row.request_latitude, row.request_longitude)) },
         { options: await verifiedOptionsForMatching(row.delivery_options), place: await verifiedDeliveryPlace(deliveryPlace(row.product_settlement_code, row.product_latitude, row.product_longitude)) },
     ),
     additionalPhotoUrl: row.additional_photo_url, termsSnapshot: row.terms, deliverySnapshot: row.delivery_terms,
@@ -307,8 +307,8 @@ export const createBuyRequest = async (user: AuthUser, input: Record<string, unk
     duplicateNotice = duplicates.notice
     if (duplicates.massAbuse) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'CATEGORY_DUPLICATE_ABUSE', message: 'Однаковий запит уже розміщено в кількох категоріях.', duplicate: duplicates.notice } } }
     const created = await client.query<{ id: string }>(
-        'INSERT INTO buy_requests (buyer_id, category_id, product_id, title, description, requested_quantity, unit, currency, min_unit_price, max_unit_price, delivery_required, preferred_delivery, geo_area, delivery_address, latitude, longitude, deadline, settlement_code, address_visibility, map_location_mode, fulfillment_mode, country_code, receipt_method, delivery_options, attributes, show_exact_location) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id',
-        [user.id, input.categoryId, input.productId ?? null, String(input.title).trim(), input.description ?? '', input.quantity, input.unit, input.currency, exactPrice ?? minPrice, exactPrice ?? maxPrice, deliveryRequired, preferredDelivery, String(input.geoArea).trim(), input.address ?? null, latitude, longitude, deadline, input.settlementCode ?? null, input.addressVisibility ?? 'private', input.mapLocationMode ?? 'profile', input.fulfillmentMode ?? 'single_seller', input.countryCode ?? 'UA', receiptMethod, input.deliveryOptions === undefined ? null : JSON.stringify(input.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
+        'INSERT INTO buy_requests (buyer_id, category_id, product_id, title, description, requested_quantity, unit, currency, min_unit_price, max_unit_price, delivery_required, preferred_delivery, geo_area, delivery_address, latitude, longitude, deadline, settlement_code, address_visibility, map_location_mode, fulfillment_mode, country_code, receipt_method, delivery_options, attributes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id',
+        [user.id, input.categoryId, input.productId ?? null, String(input.title).trim(), input.description ?? '', input.quantity, input.unit, input.currency, exactPrice ?? minPrice, exactPrice ?? maxPrice, deliveryRequired, preferredDelivery, String(input.geoArea).trim(), input.address ?? null, latitude, longitude, deadline, input.settlementCode ?? null, input.addressVisibility ?? 'private', input.mapLocationMode ?? 'profile', input.fulfillmentMode ?? 'single_seller', input.countryCode ?? 'UA', receiptMethod, input.deliveryOptions === undefined ? null : JSON.stringify(input.deliveryOptions), JSON.stringify(input.attributes ?? {})],
     )
     requestId = created.rows[0].id
     if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', requestId, input.publicLocation as PublicLocation | null, publicConfirmation)
@@ -384,7 +384,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     }
     if (input.exactPrice !== undefined) { normalizedInput.minPrice = input.exactPrice; normalizedInput.maxPrice = input.exactPrice }
     if (input.delivery !== undefined && input.receiptMethod === undefined) { normalizedInput.deliveryRequired = input.delivery !== 'no'; if (input.delivery === 'preferred') normalizedInput.preferredDelivery = input.preferredDelivery ?? 'preferred' }
-    const allowed: Record<string, string> = { showExactLocation: 'show_exact_location', categoryId: 'category_id', productId: 'product_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'requested_quantity', unit: 'unit', currency: 'currency', minPrice: 'min_unit_price', maxPrice: 'max_unit_price', deliveryRequired: 'delivery_required', preferredDelivery: 'preferred_delivery', geoArea: 'geo_area', countryCode: 'country_code', receiptMethod: 'receipt_method', deliveryOptions: 'delivery_options', settlementCode: 'settlement_code', address: 'delivery_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', deadline: 'deadline', fulfillmentMode: 'fulfillment_mode', status: 'status' }
+    const allowed: Record<string, string> = { categoryId: 'category_id', productId: 'product_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'requested_quantity', unit: 'unit', currency: 'currency', minPrice: 'min_unit_price', maxPrice: 'max_unit_price', deliveryRequired: 'delivery_required', preferredDelivery: 'preferred_delivery', geoArea: 'geo_area', countryCode: 'country_code', receiptMethod: 'receipt_method', deliveryOptions: 'delivery_options', settlementCode: 'settlement_code', address: 'delivery_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', deadline: 'deadline', fulfillmentMode: 'fulfillment_mode', status: 'status' }
     if (normalizedInput.deliveryOptions !== undefined) normalizedInput.deliveryOptions = JSON.stringify(normalizedInput.deliveryOptions)
     if (normalizedInput.attributes !== undefined) normalizedInput.attributes = JSON.stringify(normalizedInput.attributes)
     const { assignments, values } = buildUpdate(allowed, normalizedInput)
@@ -439,7 +439,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if (input.status !== undefined && !['cancelled', 'expired'].includes(String(input.status))) return { status: 409, body: { error: 'REQUEST_STATUS_MANAGED_BY_DEALS' } }
     const { idParam, ownerParam } = withOwnerConditions(values, id, user.id)
     // Revoking disclosure must remain possible after the request has closed.
-    const privacyOnlyRevoke = input.showExactLocation === false && Object.keys(input).every(key => key === 'showExactLocation')
+    const privacyOnlyRevoke = input.publicLocation === null && Object.keys(input).every(key => key === 'publicLocation')
     const editableStatus = privacyOnlyRevoke ? 'true' : "status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')"
     const closedAt = privacyOnlyRevoke ? 'closed_at' : "CASE WHEN status = 'cancelled' THEN now() ELSE closed_at END"
     const result = await client.query(`UPDATE buy_requests SET ${assignments.length ? assignments.join(', ') + ', ' : ''}closed_at = ${closedAt}, updated_at = now() WHERE id = ${idParam} AND buyer_id = ${ownerParam} AND ${editableStatus} RETURNING id`, values)

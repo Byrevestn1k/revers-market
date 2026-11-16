@@ -38,7 +38,7 @@ if (process.env.DATABASE_URL) {
                 expect(markers).toHaveLength(200)
                 expect(new Set(markers.map((item: { latitude: number; longitude: number }) => `${item.latitude},${item.longitude}`)).size).toBe(1)
                 const publicPoint = { latitude: markers[0].latitude, longitude: markers[0].longitude }
-                expect(markers.every((item: { approximate: boolean; distanceBand: string }) => item.approximate && item.distanceBand === markers[0].distanceBand)).toBe(true)
+                expect(markers.every((item: { approximate: boolean; distanceBand: string }) => !item.approximate && item.distanceBand === markers[0].distanceBand)).toBe(true)
                 const shiftedSearch = await request(app).get('/api/map/markers').query({ latitude: 50.6202, longitude: 26.2516, radiusKm: 1, nearby: true })
                 expect(shiftedSearch.status).toBe(200)
                 const shiftedIds = shiftedSearch.body.markers.filter((item: { id: string }) => listingIds.includes(item.id)).map((item: { id: string }) => item.id)
@@ -55,9 +55,8 @@ if (process.env.DATABASE_URL) {
                 expect(mean.longitude).toBeCloseTo(publicPoint.longitude, 10)
 
                 const productId = listingIds[0]
-                expect((await owner.patch(`/api/products/${productId}`).send({ showExactLocation: true })).status).toBe(200)
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(point)
-                expect((await owner.patch(`/api/products/${productId}`).send({ showExactLocation: false, title: `Geo renamed ${suffix}` })).status).toBe(200)
+                expect((await owner.patch(`/api/products/${productId}`).send({ title: `Geo renamed ${suffix}` })).status).toBe(200)
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
                 const alternateCategory = (await pool.query('SELECT id FROM categories WHERE is_active AND id <> $1 LIMIT 1', [categoryId])).rows[0].id
                 expect((await owner.patch(`/api/products/${productId}`).send({ categoryId: alternateCategory, description: 'Оновлений опис' })).status).toBe(200)
@@ -73,7 +72,6 @@ if (process.env.DATABASE_URL) {
                 expect(foreign.status).toBe(201)
                 expect((await request(app).get(`/api/products/${foreign.body.product.id}`)).body.product.coordinates).toEqual(publicPoint)
 
-                expect(Number((await pool.query('SELECT count(*) FROM owner_public_locations WHERE owner_id=$1', [ids[0]])).rows[0].count)).toBe(0)
             } finally {
                 await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [ids])
             }

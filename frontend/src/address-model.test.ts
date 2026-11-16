@@ -1,21 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { addressFields, emptyAddress } from './address-model'
+import { addressFields, emptyAddress, listingDeliveryPlace } from './address-model'
 
 describe('listing location privacy', () => {
-    it('defaults to approximate without changing the selected point', () => {
+    it('does not send a public point without a selected settlement', () => {
         const coordinates = { latitude: 50.6199, longitude: 26.2516 }
         expect(addressFields({ ...emptyAddress(), coordinates })).toMatchObject({
-            ...coordinates,
-            showExactLocation: false,
+            latitude: null, longitude: null,
+            publicLocation: null,
         })
     })
 
-    it('sends only the explicitly selected precision without changing other fields', () => {
-        const location = { ...emptyAddress(), city: 'Рівне', coordinates: { latitude: 50.6199, longitude: 26.2516 }, showExactLocation: true }
-        const exact = addressFields(location)
-        const approximate = addressFields({ ...location, showExactLocation: false })
-        expect(exact.showExactLocation).toBe(true)
-        expect(approximate).toEqual({ ...exact, showExactLocation: false })
+    it('copies a delivery center instead of retaining a mutable point reference', () => {
+        const location = { ...emptyAddress(), coordinates: { latitude: 50.6199, longitude: 26.2516 }, publicLocationConfirmed: true, publicSettlement: { code: 'UA56060470010041018', name: 'Рівне', type: 'city' as const, district: '', region: 'Рівненська область', community: '' } }
+        const delivery = listingDeliveryPlace(location)
+        location.coordinates.latitude = 50.5206
+        expect(delivery?.publicPoint?.latitude).toBe(50.6199)
     })
 
     it('publishes the selected landmark only after confirmation', () => {

@@ -72,7 +72,7 @@ export const validateBuyRequestInput = (input: Record<string, unknown>, partial 
     if (input.mapLocationMode !== undefined && !['profile', 'pin', 'address', 'approximate'].includes(String(input.mapLocationMode))) errors.push('mapLocationMode')
     if (input.addressVisibility === 'public' && input.addressVisibilityConsent !== true) errors.push('addressVisibilityConsent')
     if (input.addressVisibility === 'public' && (typeof input.address !== 'string' || !input.address.trim() || typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('addressVisibility')
-    if (['pin', 'address'].includes(String(input.mapLocationMode)) && (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('mapLocationMode')
+    if (['pin', 'address'].includes(String(input.mapLocationMode)) && !input.publicLocation && (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || typeof input.longitude !== 'number' || !Number.isFinite(input.longitude))) errors.push('mapLocationMode')
     if (input.mapLocationMode === 'address' && (typeof input.address !== 'string' || !input.address.trim())) errors.push('mapLocationMode')
     if (input.minPrice !== undefined && input.minPrice !== null && !validPrice(input.minPrice)) errors.push('minPrice')
     if (input.maxPrice !== undefined && input.maxPrice !== null && !validPrice(input.maxPrice)) errors.push('maxPrice')

@@ -3,7 +3,7 @@ import AddressInput from './AddressInput'
 import SettlementSearchInput from './SettlementSearchInput'
 import { findSettlements, matchesSettlement, resolveSettlement, type SelectedSettlement } from './settlement-model'
 import { validCoordinates, type AddressValue, type Coordinates } from './address-model'
-import { CITIES, CITY_KEY, normalizeCity, parseIpCity, profileSearchAddress, savedSearchCity, type HomeCity } from './search-location-model'
+import { CITIES, CITY_KEY, normalizeCity, parseIpCity, savedSearchCity, type HomeCity } from './search-location-model'
 
 type Request = (path: string, options?: RequestInit) => Promise<any>
 async function geocode(query: string, reverse?: Coordinates) {
@@ -63,15 +63,13 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
                 try {
                     const { profile } = await request('/api/profile/me')
                     if (!current()) return
-                    if (profile.exactAddress) {
-                        let item = null
-                        try { if (!profile.addressCoordinates) item = await geocode(profile.exactAddress) } catch { /* Keep the address, not a guessed home point. */ }
-                        const { city: cityName, coordinates: addressPoint } = profileSearchAddress(profile, item)
-                        const nextCity = await resolveCity(cityName, addressPoint ?? undefined, profile.addressSettlement)
-                        if (!current()) return
-                        if (nextCity) setCity(nextCity)
-                        setAddress({ address: profile.exactAddress, city: nextCity?.name || cityName, settlement: profile.addressSettlement, coordinates: addressPoint })
-                        setMessage(addressPoint ? 'Адреса з профілю. Зміни тут діють лише для пошуку.' : 'Адреса з профілю: уточніть її, щоб визначити будиночок на мапі.')
+                    const base = profile.mapLocation?.mode !== 'approximate' ? { latitude: Number(profile.mapLocation?.latitude), longitude: Number(profile.mapLocation?.longitude) } : null
+                    if (profile.mapLocation?.latitude != null && profile.mapLocation?.longitude != null && validCoordinates(base)) {
+                        const name = profile.settlement?.name || profile.location || ''
+                        const next = { name, ...base, settlement: profile.settlement ?? null }
+                        setCity(next)
+                        setAddress({ address: 'Базова точка профілю', city: name, settlement: profile.settlement ?? null, coordinates: base })
+                        setMessage('Базова точка профілю. Зміни тут діють лише для пошуку.')
                         return
                     }
                     if (profile.location) {

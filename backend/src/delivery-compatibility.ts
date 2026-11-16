@@ -16,7 +16,7 @@ export type DeliveryOption = {
   place?: DeliveryPlace;
   postalOperators?: typeof POSTAL_OPERATORS[number][];
 };
-export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: MapPoint | null; verifiedPoint?: boolean };
+export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: MapPoint | null; precision?: 'exact'; confirmCity?: boolean; verifiedPoint?: boolean };
 export type DeliveryParty = { options: DeliveryOption[] | null; place: DeliveryPlace };
 export type DeliveryMatch = { status: DeliveryStatus; methods: DeliveryMethod[] };
 
@@ -41,11 +41,12 @@ const regions = new Set(listSettlementRegions().regions);
 // A private public point may be rounded to 0.01 degrees. Two rounded points can
 // shift their relative distance by roughly 1.3 km; keep threshold cases unknown.
 const PUBLIC_POINT_UNCERTAINTY_KM = 1.5;
-const radiusStatus = (a: MapPoint, b: MapPoint, radiusKm: number): DeliveryStatus => {
+const radiusStatus = (a: MapPoint, b: MapPoint, radiusKm: number, exact: boolean): DeliveryStatus => {
   const distance = distanceKm(a, b);
   if (!Number.isFinite(distance)) return 'UNKNOWN';
-  if (distance + PUBLIC_POINT_UNCERTAINTY_KM <= radiusKm) return 'EXACT_MATCH';
-  if (distance - PUBLIC_POINT_UNCERTAINTY_KM > radiusKm) return 'NO_MATCH';
+  const margin = exact ? 0 : PUBLIC_POINT_UNCERTAINTY_KM;
+  if (distance + margin <= radiusKm) return 'EXACT_MATCH';
+  if (distance - margin > radiusKm) return 'NO_MATCH';
   return 'UNKNOWN';
 };
 
@@ -56,11 +57,11 @@ export function validateDeliveryOptions(value: unknown, role: 'buyer' | 'seller'
     if (!item || typeof item !== 'object' || Array.isArray(item) || !DELIVERY_METHODS.includes(item.method)) return false;
     if (seen.has(item.method)) return false;
     seen.add(item.method);
-    const allowed = item.method === 'SELF_PICKUP' && role === 'buyer' ? ['method', 'radiusKm', 'region']
+    const allowed = item.method === 'SELF_PICKUP' && role === 'buyer' ? ['method', 'radiusKm', 'region', 'place']
       : item.method === 'SELF_PICKUP' && role === 'seller' ? ['method', 'place']
       : item.method === 'SELLER_DELIVERY' && role === 'seller' ? ['method', 'radiusKm', 'regions', 'place']
       : item.method === 'POSTAL_DELIVERY' && role === 'seller' ? ['method', 'nationwide', 'regions', 'postalOperators']
-      : item.method === 'POSTAL_DELIVERY' ? ['method', 'postalOperators'] : ['method'];
+      : item.method === 'POSTAL_DELIVERY' ? ['method', 'postalOperators'] : item.method === 'SELLER_DELIVERY' && role === 'buyer' ? ['method', 'place'] : ['method'];
     if (Object.keys(item).some(key => !allowed.includes(key))) return false;
     // A zero-radius public point cannot prove that two private locations are
     // identical. New radius rules therefore start at one kilometre; existing
@@ -73,14 +74,15 @@ export function validateDeliveryOptions(value: unknown, role: 'buyer' | 'seller'
     if (item.postalOperators !== undefined && (!Array.isArray(item.postalOperators) || !item.postalOperators.length || item.postalOperators.some((operator: unknown) => !POSTAL_OPERATORS.includes(operator as typeof POSTAL_OPERATORS[number])) || new Set(item.postalOperators).size !== item.postalOperators.length)) return false;
     if (item.place !== undefined) {
       const place = item.place as DeliveryPlace;
-      if (!place || typeof place !== 'object' || Array.isArray(place) || Object.keys(place).some(key => !['settlementCode', 'region', 'publicPoint'].includes(key))
+      if (!place || typeof place !== 'object' || Array.isArray(place) || Object.keys(place).some(key => !['settlementCode', 'region', 'publicPoint', 'precision', 'confirmCity'].includes(key))
+        || (place.precision !== undefined && place.precision !== 'exact') || (place.confirmCity !== undefined && typeof place.confirmCity !== 'boolean')
         || place.settlementCode !== null && typeof place.settlementCode !== 'string'
         || place.region !== null && !regions.has(place.region)
         || place.settlementCode !== null && (!getSettlement(place.settlementCode) || getSettlement(place.settlementCode)?.region !== place.region)
         || place.publicPoint !== null && (!place.publicPoint || !Number.isFinite(place.publicPoint.latitude) || !Number.isFinite(place.publicPoint.longitude)
           || Math.abs(place.publicPoint.latitude) > 90 || Math.abs(place.publicPoint.longitude) > 180
-          || Math.abs(place.publicPoint.latitude * 100 - Math.round(place.publicPoint.latitude * 100)) > 0.000001
-          || Math.abs(place.publicPoint.longitude * 100 - Math.round(place.publicPoint.longitude * 100)) > 0.000001)) return false;
+          || (place.precision !== 'exact' && (Math.abs(place.publicPoint.latitude * 100 - Math.round(place.publicPoint.latitude * 100)) > 0.000001
+          || Math.abs(place.publicPoint.longitude * 100 - Math.round(place.publicPoint.longitude * 100)) > 0.000001)))) return false;
     }
     if (item.method === 'SELF_PICKUP' && role === 'buyer' && item.radiusKm === undefined && item.region === undefined) return false;
     if (item.method === 'SELLER_DELIVERY' && role === 'seller' && item.radiusKm === undefined && item.regions === undefined) return false;
@@ -98,7 +100,7 @@ function compatible(method: DeliveryMethod, buyer: DeliveryOption, seller: Deliv
     if (buyer.radiusKm !== undefined) {
       if (!buyerPlace.publicPoint || !sellerPlace.publicPoint) return 'UNKNOWN';
       if (!buyerPlace.verifiedPoint || !sellerPlace.verifiedPoint) return 'UNKNOWN';
-      return radiusStatus(buyerPlace.publicPoint, sellerPlace.publicPoint, buyer.radiusKm);
+      return radiusStatus(buyerPlace.publicPoint, sellerPlace.publicPoint, buyer.radiusKm, buyerPlace.precision === 'exact' && sellerPlace.precision === 'exact');
     }
   }
   if (method === 'SELLER_DELIVERY') {
@@ -107,7 +109,7 @@ function compatible(method: DeliveryMethod, buyer: DeliveryOption, seller: Deliv
     if (seller.radiusKm !== undefined) {
       if (!sellerPlace.publicPoint || !buyerPlace.publicPoint) return 'UNKNOWN';
       if (!sellerPlace.verifiedPoint || !buyerPlace.verifiedPoint) return 'UNKNOWN';
-      return radiusStatus(sellerPlace.publicPoint, buyerPlace.publicPoint, seller.radiusKm);
+      return radiusStatus(sellerPlace.publicPoint, buyerPlace.publicPoint, seller.radiusKm, buyerPlace.precision === 'exact' && sellerPlace.precision === 'exact');
     }
   }
   if (method === 'POSTAL_DELIVERY') {
@@ -127,7 +129,7 @@ export function matchDelivery(buyer: DeliveryParty, seller: DeliveryParty): Deli
     if (buyerOption.method === 'FLEXIBLE') continue;
     const sellerOption = seller.options.find(option => option.method === buyerOption.method);
     if (!sellerOption) continue;
-    const result = compatible(buyerOption.method, buyerOption, sellerOption, buyer.place, sellerOption.place ?? seller.place);
+    const result = compatible(buyerOption.method, buyerOption, sellerOption, buyerOption.place ?? buyer.place, sellerOption.place ?? seller.place);
     if (result === 'EXACT_MATCH') exact.push(buyerOption.method);
     if (result === 'UNKNOWN') unknown = true;
   }
