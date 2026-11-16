@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { Client } from 'pg'
+import { verifyQaIsolation } from './qa-isolation'
 
 const database = process.env.DATABASE_URL
 const accountsFile = process.env.STEP36_QA_ACCOUNTS
@@ -12,6 +13,7 @@ test('profile point, listing points and delivery centers remain independent', as
     const username = `${account.match(/Username: (.+)/)![1].trim()}${process.env.STEP36_WIDTH ?? '1280'}`, password = account.match(/Password: (.+)/)![1].trim()
     const context = await browser.newContext({ viewport: { width: Number(process.env.STEP36_WIDTH ?? 1280), height: 900 } })
     const guest = await browser.newContext()
+    await verifyQaIsolation(context.request)
     const db = new Client({ connectionString: database })
     await db.connect()
     const rivne = { latitude: 50.6199, longitude: 26.2516 }, rivneCode = 'UA56060470010041018'
