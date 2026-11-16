@@ -15,9 +15,10 @@ export function listingLocationLabel(value: AddressValue): string {
 
 export function LocationPrivacyControl({ value, onChange }: { value: AddressValue; onChange: (value: AddressValue) => void }) {
     return <div className="listing-location-privacy">
-        <p className="listing-location-note">Для вашої приватності рекомендуємо вибирати зручне місце поблизу, а не домашню адресу. Магазини та інші бізнеси можуть зазначати своє фактичне розташування.</p>
+        <p className="listing-location-note">Оберіть місце, яке ви дозволяєте бачити іншим користувачам. Для приватності рекомендуємо не вказувати домашню адресу. Можна обрати зручний орієнтир поблизу.</p>
+        <label className="consent-row"><input type="checkbox" checked={value.publicLocationConfirmed === true} disabled={!validCoordinates(value.coordinates)} onChange={event => onChange({ ...value, publicLocationConfirmed: event.target.checked })} />Дозволяю показувати вибрану точку іншим</label>
         <label className="consent-row"><input type="checkbox" checked={value.showExactLocation === true} onChange={event => onChange({ ...value, showExactLocation: event.target.checked })} />Показувати точне місце</label>
-        <p className="listing-location-note">{value.showExactLocation ? 'Інші користувачі зможуть побачити точну вибрану вами точку. Не вмикайте цей режим для домашньої адреси.' : 'Інші користувачі бачитимуть приблизне розташування на карті.'}</p>
+        <p className="listing-location-note">{value.showExactLocation ? 'Використовуйте для магазину, торгової точки чи іншого місця, точне розташування якого ви бажаєте опублікувати.' : 'Інші користувачі бачитимуть вибраний вами орієнтир на карті.'}</p>
     </div>
 }
 
@@ -43,7 +44,7 @@ export default function ListingLocationFields({ value, onChange, request, error,
             const mapCandidate = profile.mapLocation?.latitude != null && profile.mapLocation.longitude != null ? { latitude: Number(profile.mapLocation.latitude), longitude: Number(profile.mapLocation.longitude) } : null
             const profilePoint = validCoordinates(mapCandidate) ? mapCandidate : validCoordinates(profile.addressCoordinates) ? profile.addressCoordinates : null
             const settlement = profile.mapLocation?.mode && profile.mapLocation.mode !== 'approximate' ? profile.settlement ?? profile.addressSettlement : profile.addressSettlement ?? profile.settlement
-            change({ ...value, address: '', city: settlement?.name ?? profile.location ?? '', settlement, coordinates: profilePoint, addressVisibility: 'private', addressVisibilityConsent: false, mapLocationMode: 'profile' })
+            change({ ...value, city: settlement?.name ?? profile.location ?? '', settlement, coordinates: profilePoint, publicLocationConfirmed: false, mapLocationMode: 'profile' })
             if (!profilePoint) setMessage('У профілі ще не визначено місце. Оберіть точку або адресу для цього оголошення.')
         } catch { if (current === profileLookup.current) setMessage('Не вдалося завантажити місце з профілю.') }
         finally { if (current === profileLookup.current) setBusy(false) }
@@ -58,10 +59,10 @@ export default function ListingLocationFields({ value, onChange, request, error,
         if (nextMode === 'profile') { void applyProfileLocation(); return }
         profileLookup.current++
         setBusy(false)
-        change({ ...value, address: nextMode === 'pin' ? '' : value.address, addressVisibility: 'private', addressVisibilityConsent: false, mapLocationMode: nextMode })
+        change({ ...value, mapLocationMode: nextMode })
     }
     const setPoint = (coordinates: AddressValue['coordinates']) => {
-        change({ ...value, coordinates, mapLocationMode: 'pin', address: '', addressVisibility: 'private', addressVisibilityConsent: false })
+        change({ ...value, coordinates, mapLocationMode: 'pin', publicLocationConfirmed: true })
         pinLookup.current?.abort()
         if (!validCoordinates(coordinates)) { setPinLabel(''); return }
         const controller = new AbortController()
@@ -79,8 +80,9 @@ export default function ListingLocationFields({ value, onChange, request, error,
         <label>Місце цього оголошення<select value={mode} onChange={(event) => setMode(event.target.value as ListingMapLocationMode)}><option value="profile">Використати місце з профілю</option><option value="pin">Обрати точку на мапі</option><option value="address">Обрати адресу вручну</option></select></label>
         {displayLabel && <p className="listing-location-note" role="status"><strong>Місце: {displayLabel}</strong></p>}
         {mode === 'profile' && <p className="listing-location-note">Використовується вибране місце з профілю. Точність показу для цього оголошення обирається окремо.</p>}
-        {mode === 'pin' && <><p className="listing-location-note">Натисніть на мапу або перетягніть позначку до потрібного місця. Текст адреси не показуватиметься.</p><LocationPointPicker point={value.coordinates} onChange={setPoint} /></>}
-        {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', showExactLocation: value.showExactLocation })} onBusyChange={setAddressBusy} name="address" /></>}
+        {mode === 'pin' && <p className="listing-location-note">Натисніть на мапу або перетягніть позначку до потрібного місця. Саме цю точку побачать інші.</p>}
+        {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', showExactLocation: value.showExactLocation, publicLocationConfirmed: false })} onBusyChange={setAddressBusy} name="address" /></>}
+        <LocationPointPicker point={value.coordinates} onChange={setPoint} />
         {!hidePrivacy && <LocationPrivacyControl value={value} onChange={change} />}
         <p className="listing-location-note" role="status">{busy ? 'Завантажуємо місце профілю…' : validCoordinates(value.coordinates) ? '✓ Точку для мапи визначено' : 'Оберіть місце для мапи.'}</p>
         {message && <p className="listing-location-note" role="status">{message}</p>}<FieldError message={error} />

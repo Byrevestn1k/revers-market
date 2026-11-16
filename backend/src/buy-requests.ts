@@ -1,3 +1,4 @@
+import { savePublicLocation, type PublicLocation } from './public-location.js'
 import { getSettlement, settlementCodesInRegion } from './settlements.js'
 import { regionCondition, settlementCondition } from './map-service.js'
 import type { PoolClient } from 'pg'
@@ -220,7 +221,7 @@ const requestDto = (row: BuyRequestRow, includeAddress = false) => ({
     addressVisibility: row.address_visibility, showExactLocation: row.show_exact_location,
     countryCode: row.country_code, receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
     mapLocationMode: row.map_location_mode,
-    geoArea: row.geo_area, settlement: getSettlement(row.settlement_code), coordinates: includeAddress ? (row.latitude == null || row.longitude == null ? null : { latitude: Number(row.latitude), longitude: Number(row.longitude) }) : (row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }), deadline: row.deadline?.toISOString() ?? null, status: row.status,
+    geoArea: row.geo_area, settlement: getSettlement(row.settlement_code), coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
     createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
 })
 const deliveryPlace = (code: string | null, latitude: number | string | null, longitude: number | string | null): DeliveryPlace => ({
@@ -304,6 +305,7 @@ export const createBuyRequest = async (user: AuthUser, input: Record<string, unk
         [user.id, input.categoryId, input.productId ?? null, String(input.title).trim(), input.description ?? '', input.quantity, input.unit, input.currency, exactPrice ?? minPrice, exactPrice ?? maxPrice, deliveryRequired, preferredDelivery, String(input.geoArea).trim(), input.address ?? null, latitude, longitude, deadline, input.settlementCode ?? null, input.addressVisibility ?? 'private', input.mapLocationMode ?? 'profile', input.fulfillmentMode ?? 'single_seller', input.countryCode ?? 'UA', receiptMethod, input.deliveryOptions === undefined ? null : JSON.stringify(input.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
     )
     requestId = created.rows[0].id
+    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', requestId, input.publicLocation as PublicLocation | null)
     if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'buy_request', requestId, JSON.stringify({ suggestions: assessment.suggestions })])
     if (duplicates.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'buy_request', requestId, JSON.stringify(duplicates.notice)])
     if (Array.isArray(input.photos)) await saveRequestPhotos(client, requestId, input.photos as PhotoUpload[], storedPhotos)
@@ -378,7 +380,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if (normalizedInput.deliveryOptions !== undefined) normalizedInput.deliveryOptions = JSON.stringify(normalizedInput.deliveryOptions)
     if (normalizedInput.attributes !== undefined) normalizedInput.attributes = JSON.stringify(normalizedInput.attributes)
     const { assignments, values } = buildUpdate(allowed, normalizedInput)
-    if (!assignments.length && input.photos === undefined) return invalid(['buyRequest'])
+    if (!assignments.length && input.photos === undefined && !('publicLocation' in input)) return invalid(['buyRequest'])
     const client = await pool.connect()
     let committed = false
     let categoryWarning: Awaited<ReturnType<typeof assessCategory>> | null = null
@@ -434,6 +436,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     const closedAt = privacyOnlyRevoke ? 'closed_at' : "CASE WHEN status = 'cancelled' THEN now() ELSE closed_at END"
     const result = await client.query(`UPDATE buy_requests SET ${assignments.length ? assignments.join(', ') + ', ' : ''}closed_at = ${closedAt}, updated_at = now() WHERE id = ${idParam} AND buyer_id = ${ownerParam} AND ${editableStatus} RETURNING id`, values)
     if (!result.rowCount) return { status: 404, body: { error: 'BUY_REQUEST_NOT_FOUND' } }
+    if ('publicLocation' in input) await savePublicLocation(client, 'buy_requests', id, input.publicLocation as PublicLocation | null)
     if (duplicateNotice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'buy_request', id, JSON.stringify(duplicateNotice)])
     if (categoryWarning) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'buy_request', id, JSON.stringify({ suggestions: categoryWarning.suggestions })])
     if (Array.isArray(input.photos)) {

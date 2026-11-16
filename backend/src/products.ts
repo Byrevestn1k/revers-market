@@ -8,6 +8,7 @@ import { categoryFilterSql, retiredCategoryCodesSql } from './category-filter.js
 import { textSearchConditions } from './text-search.js'
 import { listingSearchColumns, smartSearchSql } from './smart-search.js'
 import { regionCondition, settlementCondition } from './map-service.js'
+import { savePublicLocation, type PublicLocation } from './public-location.js'
 import { listingPublicLocationSql } from './request-public-location.js'
 import { ExternalUrlPhotoStorage, type PhotoStorage, type StoredPhoto } from './photo-storage.js'
 import { validateProductInput, type ProductInput, type ProductStatus } from './product-validation.js'
@@ -58,7 +59,7 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
     mapLocationMode: row.map_location_mode,
     address: includeAddress ? row.pickup_address : null,
     showExactLocation: row.show_exact_location,
-    coordinates: includeAddress ? (row.latitude === null || row.longitude === null ? null : { latitude: Number(row.latitude), longitude: Number(row.longitude) }) : (row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }),
+    coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) },
     status: row.status,
     expiresAt: row.expires_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
@@ -153,6 +154,7 @@ export const createProduct = async (user: AuthUser, input: Record<string, unknow
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id`,
             [user.id, product.categoryId, product.title.trim(), product.description ?? '', product.quantity, product.unit, product.price, product.currency, product.deliveryMode, product.geoZone.trim(), product.latitude ?? null, product.longitude ?? null, product.status ?? 'draft', product.expiresAt ?? null, product.address?.trim() || null, product.settlementCode ?? null, product.addressVisibility ?? 'private', product.mapLocationMode ?? 'profile', product.deliveryOptions === undefined ? null : JSON.stringify(product.deliveryOptions), JSON.stringify(input.attributes ?? {}), input.showExactLocation === true],
         )
+        if ('publicLocation' in input) await savePublicLocation(client, 'products', result.rows[0].id, input.publicLocation as PublicLocation | null)
         await writePhotos(client, result.rows[0].id, product.photos, storedPhotos)
         if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', result.rows[0].id, JSON.stringify({ suggestions: assessment.suggestions })])
         if (duplicates?.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'product', result.rows[0].id, JSON.stringify(duplicates.notice)])
@@ -245,7 +247,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
     if (errors.length) return invalid(errors)
     const allowed: Record<string, string> = { showExactLocation: 'show_exact_location', categoryId: 'category_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'quantity', unit: 'unit', price: 'price', currency: 'currency', deliveryMode: 'delivery_mode', deliveryOptions: 'delivery_options', geoZone: 'geo_zone', settlementCode: 'settlement_code', address: 'pickup_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', status: 'status', expiresAt: 'expires_at' }
     const entries = Object.entries(input).filter(([key]) => key in allowed)
-    if (!entries.length && !('photos' in input)) return invalid(['product'])
+    if (!entries.length && !('photos' in input) && !('publicLocation' in input)) return invalid(['product'])
     const client = await pool.connect()
     const storedPhotos: StoredPhoto[] = []
     let categoryWarning: Awaited<ReturnType<typeof assessCategory>> | null = null
@@ -301,6 +303,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
         }
         if (duplicates?.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'product', id, JSON.stringify(duplicates.notice)])
         if (categoryWarning) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', id, JSON.stringify({ suggestions: categoryWarning.suggestions })])
+        if ('publicLocation' in input) await savePublicLocation(client, 'products', id, input.publicLocation as PublicLocation | null)
         if ('photos' in input) {
             const oldPhotos = await client.query<PhotoRow>('SELECT id, storage_key, url, alt, sort_order FROM product_photos WHERE product_id = $1 ORDER BY sort_order, id', [id])
             const photos = input.photos as NonNullable<ProductInput['photos']>

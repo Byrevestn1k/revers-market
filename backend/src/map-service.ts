@@ -134,7 +134,7 @@ export class MapService {
         const markers: MapMarker[] = []
         if (filters.showProducts) markers.push(...await this.products(center, filters))
         if (filters.showBuyRequests) markers.push(...await this.buyRequests(center, filters))
-        return markers.filter(marker => !filters.cityBoundary || withinCityOrDistance(marker, filters.cityBoundary, (filters.cityOutsideKm ?? 0) + (marker.approximate ? 0.1 : 0)))
+        return markers.filter(marker => !filters.cityBoundary || withinCityOrDistance(marker, filters.cityBoundary, filters.cityOutsideKm ?? 0))
             .sort((left, right) => filters.q && filters.searchIn !== 'owner' ? (right.relevance ?? 0) - (left.relevance ?? 0) || left.title.localeCompare(right.title, 'uk') || left.id.localeCompare(right.id) : left.title.localeCompare(right.title, 'uk'))
     }
 
@@ -170,11 +170,11 @@ export class MapService {
     private async products(center: MapPoint, filters: MapFilterState, aggregate = false): Promise<MapMarker[] | GeoBucket[]> {
         const parameters: unknown[] = [center.latitude, center.longitude, filters.radiusKm]
         const distancePoint = 'public_point'
-        const conditions = ['NOT p.moderation_hidden', `p.status = 'active'`, 'p.quantity > p.reserved_quantity', filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
+        const conditions = ['NOT p.moderation_hidden', `p.status = 'active'`, 'p.quantity > p.reserved_quantity', filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
         if (aggregate && (filters.nationwide || filters.includeOwnerListings)) conditions.push('$1::numeric IS NOT NULL', '$2::numeric IS NOT NULL')
         if (filters.cityName && !filters.cityBoundary) {
             const match = settlementCondition('public_point.settlement_code', 'public_point.geo_zone', filters, parameters)
-            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END)` : match)
+            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3)` : match)
         }
         conditions.push(...viewportConditions('public_point', filters.viewport, parameters))
         if (filters.categoryId) { parameters.push(filters.categoryId); conditions.push(categoryFilterSql('p.category_id', parameters.length)) }
@@ -210,12 +210,12 @@ export class MapService {
     private async buyRequests(center: MapPoint, filters: MapFilterState, aggregate = false): Promise<MapMarker[] | GeoBucket[]> {
         const parameters: unknown[] = [center.latitude, center.longitude, filters.radiusKm]
         const distancePoint = 'public_point'
-        const conditions = ['NOT r.moderation_hidden', `r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')`, filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
+        const conditions = ['NOT r.moderation_hidden', `r.status IN ('open', 'partially_selected', 'partially_completed', 'partially_fulfilled')`, filters.nationwide || filters.includeOwnerListings ? '$3::numeric IS NOT NULL' : `${distanceSql(distancePoint)} <= $3`, 'public_point.latitude IS NOT NULL', 'public_point.longitude IS NOT NULL']
         if (aggregate && (filters.nationwide || filters.includeOwnerListings)) conditions.push('$1::numeric IS NOT NULL', '$2::numeric IS NOT NULL')
         if (filters.buyRequestIds) { parameters.push(filters.buyRequestIds); conditions.push(`r.id = ANY($${parameters.length}::uuid[])`) }
         if (filters.cityName && !filters.cityBoundary) {
             const match = settlementCondition('public_point.settlement_code', 'public_point.geo_area', filters, parameters)
-            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3 + CASE WHEN public_point.exact THEN 0 ELSE 0.1 END)` : match)
+            conditions.push(filters.cityOutsideKm !== undefined ? `(${match} OR ${distanceSql('public_point')} <= $3)` : match)
         }
         conditions.push(...viewportConditions('public_point', filters.viewport, parameters))
         if (filters.categoryId) { parameters.push(filters.categoryId); conditions.push(categoryFilterSql('r.category_id', parameters.length)) }

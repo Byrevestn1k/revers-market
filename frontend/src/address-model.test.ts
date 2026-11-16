@@ -17,4 +17,10 @@ describe('listing location privacy', () => {
         expect(exact.showExactLocation).toBe(true)
         expect(approximate).toEqual({ ...exact, showExactLocation: false })
     })
+
+    it('publishes the selected landmark only after confirmation', () => {
+        const location = { ...emptyAddress(), coordinates: { latitude: 50.6199, longitude: 26.2516 } }
+        expect(addressFields(location).publicLocation).toBeNull()
+        expect(addressFields({ ...location, publicLocationConfirmed: true }).publicLocation).toEqual(location.coordinates)
+    })
 })

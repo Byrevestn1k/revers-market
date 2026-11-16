@@ -5,15 +5,15 @@ if (process.env.DATABASE_URL) {
     const { createApp } = await import('./app.js')
     const { pool } = await import('./db/client.js')
 
-    describe('shared public listing locations', () => {
-        it('reuses one point across 200 API listings and concurrent writes', async () => {
+    describe('explicit public listing locations', () => {
+        it('publishes only the chosen point across 200 API listings', async () => {
             const app = createApp()
             const owner = request.agent(app)
             const other = request.agent(app)
             const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
             const names = [`geo_shared_${suffix}`, `geo_other_${suffix}`]
             const ids: string[] = []
-            const point = { latitude: 50.6199, longitude: 26.2516 }
+            const point = { latitude: 50.6205, longitude: 26.2526 }
             const settlementCode = 'UA56060470010041018'
             try {
                 for (const [index, agent] of [owner, other].entries()) {
@@ -24,10 +24,11 @@ if (process.env.DATABASE_URL) {
                 const categoryId = (await owner.get('/api/categories')).body.categories.find((item: { code: string }) => item.code === 'grains').id
                 const listingIds: string[] = []
                 for (let index = 0; index < 100; index++) {
-                    const product = await owner.post('/api/products').send({ categoryId, title: `Geo shared product ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, mapLocationMode: 'pin', status: 'active' })
+                    const privatePoint = { latitude: 50.6199 + (index % 9 - 4) * 0.000001, longitude: 26.2516 + (Math.floor(index / 9) % 9 - 4) * 0.000001 }
+                    const product = await owner.post('/api/products').send({ categoryId, title: `Geo shared product ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...privatePoint, publicLocation: point, mapLocationMode: 'pin', status: 'active' })
                     expect(product.status, JSON.stringify(product.body)).toBe(201)
                     listingIds.push(product.body.product.id)
-                    const buy = await owner.post('/api/buy-requests').send({ categoryId, title: `Geo shared request ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode, countryCode: 'UA', ...point, mapLocationMode: 'pin' })
+                    const buy = await owner.post('/api/buy-requests').send({ categoryId, title: `Geo shared request ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode, countryCode: 'UA', ...privatePoint, publicLocation: point, mapLocationMode: 'pin' })
                     expect(buy.status, JSON.stringify(buy.body)).toBe(201)
                     listingIds.push(buy.body.buyRequest.id)
                 }
@@ -47,10 +48,7 @@ if (process.env.DATABASE_URL) {
                     expect(detail.status).toBe(200)
                     expect(detail.body[path === 'products' ? 'product' : 'buyRequest'].coordinates).toEqual(publicPoint)
                 }
-                const stats = await pool.query(`SELECT ST_Distance(approximate_location, ST_SetSRID(ST_MakePoint(longitude::float8, latitude::float8),4326)::geography) AS distance FROM owner_public_locations WHERE owner_id=$1`, [ids[0]])
-                expect(stats.rows).toHaveLength(1)
-                expect(Number(stats.rows[0].distance)).toBeGreaterThanOrEqual(30)
-                expect(Number(stats.rows[0].distance)).toBeLessThanOrEqual(100)
+                expect(publicPoint).toEqual(point)
                 // Identical samples have the same mean, so averaging adds no precision.
                 const mean = { latitude: markers.reduce((sum: number, item: { latitude: number }) => sum + item.latitude, 0) / markers.length, longitude: markers.reduce((sum: number, item: { longitude: number }) => sum + item.longitude, 0) / markers.length }
                 expect(mean.latitude).toBeCloseTo(publicPoint.latitude, 10)
@@ -65,24 +63,17 @@ if (process.env.DATABASE_URL) {
                 expect((await owner.patch(`/api/products/${productId}`).send({ categoryId: alternateCategory, description: 'Оновлений опис' })).status).toBe(200)
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
                 expect((await owner.patch(`/api/products/${productId}`).send({ latitude: 50.6204, longitude: 26.2516 })).status).toBe(200)
-                expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).not.toEqual(publicPoint)
+                expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
                 expect((await owner.patch(`/api/products/${productId}`).send(point)).status).toBe(200)
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
-                const another = await owner.post('/api/products').send({ categoryId, title: `Geo again ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, status: 'active' })
+                const another = await owner.post('/api/products').send({ categoryId, title: `Geo again ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: point, status: 'active' })
                 expect(another.status).toBe(201)
                 expect((await request(app).get(`/api/products/${another.body.product.id}`)).body.product.coordinates).toEqual(publicPoint)
-                const foreign = await other.post('/api/products').send({ categoryId, title: `Geo foreign ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, status: 'active' })
+                const foreign = await other.post('/api/products').send({ categoryId, title: `Geo foreign ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: point, status: 'active' })
                 expect(foreign.status).toBe(201)
-                expect((await request(app).get(`/api/products/${foreign.body.product.id}`)).body.product.coordinates).not.toEqual(publicPoint)
+                expect((await request(app).get(`/api/products/${foreign.body.product.id}`)).body.product.coordinates).toEqual(publicPoint)
 
-                const concurrent = await Promise.all(Array.from({ length: 20 }, (_, index) => index % 2 === 0
-                    ? pool.query("INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,latitude,longitude,status) VALUES($1,$2,$3,1,'kg',10,'UAH','pickup','Рівне',50.6211,26.2516,'active') RETURNING ST_AsText(approximate_location::geometry) AS point", [ids[0], categoryId, `Concurrent product ${index}`])
-                    : pool.query("INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,latitude,longitude) VALUES($1,$2,$3,1,'kg','UAH','Рівне',50.6211,26.2516) RETURNING ST_AsText(approximate_location::geometry) AS point", [ids[0], categoryId, `Concurrent request ${index}`])))
-                expect(new Set(concurrent.map(result => result.rows[0].point)).size).toBe(1)
-                expect(Number((await pool.query('SELECT count(*) FROM owner_public_locations WHERE owner_id=$1 AND latitude=50.6211 AND longitude=26.2516', [ids[0]])).rows[0].count)).toBe(1)
-                const adjacent = await pool.query('SELECT ST_AsText(owner_approximate_location($1, 50.621101, 26.2516)::geometry) AS point', [ids[0]])
-                expect(adjacent.rows[0].point).not.toBe(concurrent[0].rows[0].point)
-                expect(Number((await pool.query('SELECT count(*) FROM owner_public_locations WHERE owner_id=$1 AND latitude IN (50.621100, 50.621101) AND longitude=26.2516', [ids[0]])).rows[0].count)).toBe(2)
+                expect(Number((await pool.query('SELECT count(*) FROM owner_public_locations WHERE owner_id=$1', [ids[0]])).rows[0].count)).toBe(0)
             } finally {
                 await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [ids])
             }
