@@ -1,4 +1,4 @@
-import { savePublicLocation, type PublicLocation } from './public-location.js'
+import { savePublicLocation, verifyPublicLocation, type PublicLocation } from './public-location.js'
 import { getSettlement, settlementCodesInRegion } from './settlements.js'
 import { regionCondition, settlementCondition } from './map-service.js'
 import type { PoolClient } from 'pg'
@@ -88,7 +88,7 @@ const asDateOrNull = (value: unknown): string | null => {
     return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-const requestSelect = `SELECT count(*) OVER() AS total_count, r.*, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index, u.username AS buyer_username,
+const requestSelect = `SELECT count(*) OVER() AS total_count, r.*, public_point.geo_area AS public_geo_area, public_point.settlement_code AS public_settlement_code, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index, u.username AS buyer_username,
     (SELECT count(*)::int FROM offers ro WHERE ro.buy_request_id = r.id) AS offer_count,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('url', rp.url, 'alt', rp.alt) ORDER BY rp.sort_order, rp.id) FROM buy_request_photos rp WHERE rp.buy_request_id = r.id), '[]'::jsonb) AS photos
     FROM buy_requests r JOIN categories c ON c.id = r.category_id JOIN users u ON u.id = r.buyer_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${requestPublicLocationSql}`
@@ -144,6 +144,8 @@ interface BuyRequestRow {
     geo_area: string
     latitude: string | number | null
     longitude: string | number | null
+    public_geo_area: string | null
+    public_settlement_code: string | null
     public_latitude: string | number | null
     public_longitude: string | number | null
     show_exact_location: boolean
@@ -219,9 +221,10 @@ const requestDto = (row: BuyRequestRow, includeAddress = false) => ({
     price: { min: number(row.min_unit_price), max: number(row.max_unit_price), currency: row.currency },
     delivery: { required: row.delivery_required, preferred: row.preferred_delivery, address: includeAddress ? row.delivery_address : null },
     addressVisibility: row.address_visibility, showExactLocation: row.show_exact_location,
-    countryCode: row.country_code, receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
+    countryCode: row.public_settlement_code ? 'UA' : null, ...(includeAddress ? { deliveryCountryCode: row.country_code } : {}), receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
     mapLocationMode: row.map_location_mode,
-    geoArea: row.geo_area, settlement: getSettlement(row.settlement_code), coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
+    ...(includeAddress ? { deliveryGeoArea: row.geo_area, deliverySettlement: getSettlement(row.settlement_code) } : {}),
+    geoArea: row.public_geo_area ?? '', settlement: getSettlement(row.public_settlement_code), coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
     createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
 })
 const deliveryPlace = (code: string | null, latitude: number | string | null, longitude: number | string | null): DeliveryPlace => ({
@@ -267,6 +270,7 @@ const validateAcceptance = (
 export const createBuyRequest = async (user: AuthUser, input: Record<string, unknown>) => {
     const errors = validateBuyRequestInput(input)
     if (errors.length) return invalid(errors)
+    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
     if (!postalTermsDefined(input.deliveryOptions as DeliveryOption[] | undefined)) return invalid(['deliveryOptions'])
     if (Array.isArray(input.photos) && input.photos.some((photo: PhotoUpload) => photo.url)) return invalid(['photos'])
     if (!(await categoryExists(pool, input.categoryId as string))) return { status: 400, body: { error: 'CATEGORY_NOT_AVAILABLE' } }
@@ -334,16 +338,16 @@ export const listBuyRequests = async (query: Record<string, unknown>, user?: Aut
     if (user && query.mine !== 'true' && query.excludeMine === 'true') conditions.push(`r.buyer_id <> $${params.push(user.id)}`)
     if (typeof query.buyerUsername === 'string' && query.buyerUsername.trim()) { params.push(query.buyerUsername.trim().toLowerCase()); conditions.push(`u.username_normalized = $${params.length}`) }
     if (typeof query.categoryId === 'string' && uuid(query.categoryId)) conditions.push(categoryFilterSql('r.category_id', params.push(query.categoryId)))
-    if (typeof query.countryCode === 'string' && query.countryCode.trim()) conditions.push(`r.country_code = $${params.push(query.countryCode.trim().toUpperCase())}`)
+    if (typeof query.countryCode === 'string' && query.countryCode.trim()) conditions.push(`public_point.settlement_code IS NOT NULL AND $${params.push(query.countryCode.trim().toUpperCase())} = 'UA'`)
     if (typeof query.settlementCode === 'string' && query.settlementCode.trim()) {
         const settlement = getSettlement(query.settlementCode)
         if (!settlement) return invalid(['settlementCode'])
-        conditions.push(settlementCondition('r.settlement_code', 'r.geo_area', { settlementCode: settlement.code, cityName: settlement.name }, params))
+        conditions.push(settlementCondition('public_point.settlement_code', 'public_point.geo_area', { settlementCode: settlement.code, cityName: settlement.name }, params))
     }
     if (typeof query.region === 'string' && query.region.trim()) {
         const region = query.region.trim()
         if (!settlementCodesInRegion(region).length) return invalid(['region'])
-        conditions.push(regionCondition('r.settlement_code', 'r.geo_area', region, params))
+        conditions.push(regionCondition('public_point.settlement_code', 'public_point.geo_area', region, params))
     }
     const search = query.searchIn === 'owner'
         ? null
@@ -366,6 +370,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if (getSettlement(input.settlementCode) && !('geoArea' in input)) input = { ...input, geoArea: getSettlement(input.settlementCode)!.name }
     const errors = validateBuyRequestInput(input, true)
     if (errors.length) return invalid(errors)
+    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
     const normalizedInput = { ...input }
     if (input.receiptMethod !== undefined) {
         normalizedInput.deliveryRequired = input.receiptMethod === 'SELLER_DELIVERY'

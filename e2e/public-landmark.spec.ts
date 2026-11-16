@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page, type Locator } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { Client } from 'pg'
 
@@ -19,6 +19,10 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         expect(registration.status()).toBe(201)
         await db.query("UPDATE users SET location_display='Рівне', settlement_code='UA56060470010041018', map_location_mode='pin', public_latitude=50.6199, public_longitude=26.2516 WHERE username_normalized=$1", [username.toLowerCase()])
         const page = await context.newPage(); page.setDefaultTimeout(60000)
+        const chooseRivne = async (scope: Page | Locator) => {
+            await scope.getByRole('combobox', { name: 'Публічний населений пункт' }).fill('Рівне')
+            await scope.getByRole('option', { name: /місто, Рівне/ }).first().click()
+        }
         for (const width of (process.env.STEP36_FAST ? [] : [320, 390, 768, 1024, 1280, 1440])) {
             await page.setViewportSize({ width, height: 900 })
             for (const path of ['/my/products/new', '/my/requests/new']) {
@@ -29,6 +33,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
                 const toggle = page.getByRole('checkbox', { name: 'Показувати точне місце' })
                 await expect(toggle).not.toBeChecked()
                 await page.locator('.profile-point-picker').click({ position: { x: 100, y: 100 } })
+                await chooseRivne(page)
                 await expect(page.getByRole('checkbox', { name: 'Дозволяю показувати вибрану точку іншим' })).toBeChecked()
                 await toggle.check()
                 await expect(page.getByText('Використовуйте для магазину, торгової точки', { exact: false })).toBeVisible({ timeout: 60000 })
@@ -47,6 +52,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
             const map = page.locator('.profile-point-picker')
             const bounds = (await map.boundingBox())!
             await map.click({ position: { x: bounds.width / 2 + 5, y: bounds.height / 2 + 5 } })
+            await chooseRivne(page)
             await page.getByRole('checkbox', { name: 'Можна домовитися' }).check()
         }
         await page.goto('/my/products/new')
@@ -55,6 +61,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         if (await skipIntro.isVisible()) await skipIntro.click()
         const productTitle = `Landmark UI product ${Date.now()}`
         await fillBasics(productTitle)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
         await page.getByRole('button', { name: 'Центр допомоги' }).click()
         await page.getByRole('button', { name: 'Закрити допомогу' }).click()
         await expect(page.getByLabel('Назва товару')).toHaveValue(productTitle)
@@ -65,13 +72,14 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         const productResponse = await productPosted
         expect(productResponse.status(), JSON.stringify(await productResponse.json())).toBe(201)
         const product = (await productResponse.json()).product
-        expect(product.coordinates).toEqual(productResponse.request().postDataJSON().publicLocation)
+        expect(product.coordinates).toMatchObject({ latitude: productResponse.request().postDataJSON().publicLocation.latitude, longitude: productResponse.request().postDataJSON().publicLocation.longitude })
         expect(product.showExactLocation).toBe(false)
         await page.goto(`/products/${product.id}`)
         await page.getByRole('button', { name: 'Редагувати товар' }).click()
         const productMap = page.locator('.profile-point-picker')
         const productBounds = (await productMap.boundingBox())!
         await productMap.click({ position: { x: productBounds.width / 2 + 35, y: productBounds.height / 2 + 20 } })
+        await chooseRivne(page)
         await page.getByRole('checkbox', { name: 'Показувати точне місце' }).check()
         const productSaved = page.waitForResponse(response => response.url().endsWith(`/api/products/${product.id}`) && response.request().method() === 'PATCH')
         await page.getByRole('button', { name: 'Зберегти зміни' }).click()
@@ -79,7 +87,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         expect(productPatch.status()).toBe(200)
         const updatedProduct = (await (await context.request.get(`/api/products/${product.id}`)).json()).product
         expect(updatedProduct.showExactLocation).toBe(true)
-        expect(updatedProduct.coordinates).toEqual(productPatch.request().postDataJSON().publicLocation)
+        expect(updatedProduct.coordinates).toMatchObject({ latitude: productPatch.request().postDataJSON().publicLocation.latitude, longitude: productPatch.request().postDataJSON().publicLocation.longitude })
 
         await page.goto('/my/requests/new')
         const requestTitle = `Landmark UI request ${Date.now()}`
@@ -90,7 +98,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         const requestResponse = await requestPosted
         expect(requestResponse.status(), JSON.stringify(await requestResponse.json())).toBe(201)
         const buy = (await requestResponse.json()).buyRequest
-        expect(buy.coordinates).toEqual(requestResponse.request().postDataJSON().publicLocation)
+        expect(buy.coordinates).toMatchObject({ latitude: requestResponse.request().postDataJSON().publicLocation.latitude, longitude: requestResponse.request().postDataJSON().publicLocation.longitude })
         expect(buy.showExactLocation).toBe(true)
         await page.goto('/my/requests')
         await page.locator('.buy-request-card').filter({ hasText: requestTitle }).getByRole('button', { name: 'Редагувати' }).click()
@@ -99,6 +107,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         const requestMap = dialog.locator('.profile-point-picker')
         const requestBounds = (await requestMap.boundingBox())!
         await requestMap.click({ position: { x: requestBounds.width / 2 + 35, y: requestBounds.height / 2 + 20 } })
+        await chooseRivne(dialog)
         await dialog.getByRole('checkbox', { name: 'Показувати точне місце' }).uncheck()
         const requestSaved = page.waitForResponse(response => response.url().endsWith(`/api/buy-requests/${buy.id}`) && response.request().method() === 'PATCH')
         await dialog.getByRole('button', { name: 'Зберегти' }).click()
@@ -106,7 +115,7 @@ test('public landmark forms on mobile and desktop', async ({ browser }) => {
         expect(requestPatch.status()).toBe(200)
         const updatedRequest = (await (await context.request.get(`/api/buy-requests/${buy.id}`)).json()).buyRequest
         expect(updatedRequest.showExactLocation).toBe(false)
-        expect(updatedRequest.coordinates).toEqual(requestPatch.request().postDataJSON().publicLocation)
+        expect(updatedRequest.coordinates).toMatchObject({ latitude: requestPatch.request().postDataJSON().publicLocation.latitude, longitude: requestPatch.request().postDataJSON().publicLocation.longitude })
         await page.goto(`/products/${product.id}`)
         await expect(page.getByText('Точне місце', { exact: true })).toBeVisible()
         await page.goto(`/buy-requests/${buy.id}`)

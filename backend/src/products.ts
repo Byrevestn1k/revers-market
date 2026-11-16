@@ -8,7 +8,7 @@ import { categoryFilterSql, retiredCategoryCodesSql } from './category-filter.js
 import { textSearchConditions } from './text-search.js'
 import { listingSearchColumns, smartSearchSql } from './smart-search.js'
 import { regionCondition, settlementCondition } from './map-service.js'
-import { savePublicLocation, type PublicLocation } from './public-location.js'
+import { savePublicLocation, verifyPublicLocation, type PublicLocation } from './public-location.js'
 import { listingPublicLocationSql } from './request-public-location.js'
 import { ExternalUrlPhotoStorage, type PhotoStorage, type StoredPhoto } from './photo-storage.js'
 import { validateProductInput, type ProductInput, type ProductStatus } from './product-validation.js'
@@ -23,6 +23,7 @@ type ProductRow = {
     attributes: Record<string, unknown>
     total_count?: string
     settlement_code?: string | null
+    delivery_geo_zone: string; delivery_settlement_code: string | null
     public_address?: string | null
     public_latitude: number | string | null; public_longitude: number | string | null; show_exact_location: boolean
     id: string; owner_id: string; owner_username: string; category_id: string; category_code: string; category_name: string; category_image_index: number | null
@@ -52,7 +53,8 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
     price: { amount: Number(row.price), currency: row.currency },
     deliveryMode: row.delivery_mode,
     deliveryOptions: row.delivery_options,
-    geoZone: row.geo_zone,
+    geoZone: row.geo_zone ?? '',
+    ...(includeAddress ? { deliveryGeoZone: row.delivery_geo_zone, deliverySettlement: getSettlement(row.delivery_settlement_code) } : {}),
     settlement: getSettlement(row.settlement_code),
     ...(row.public_address ? { publicAddress: row.public_address } : {}),
     addressVisibility: row.address_visibility,
@@ -69,8 +71,8 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
 const productSelect = `
     SELECT count(*) OVER() AS total_count, p.id, p.owner_id, u.username AS owner_username, p.category_id, c.code AS category_code, c.name AS category_name, c.image_index AS category_image_index,
            NULL AS public_address, public_point.latitude AS public_latitude, public_point.longitude AS public_longitude, p.show_exact_location,
-           p.title, p.description, p.attributes, p.quantity, p.reserved_quantity, p.unit, p.price, p.currency, p.delivery_mode, p.delivery_options, p.geo_zone,
-           p.settlement_code, p.latitude, p.longitude, p.pickup_address, p.address_visibility, p.map_location_mode, p.status, p.expires_at, p.created_at, p.updated_at
+           p.title, p.description, p.attributes, p.quantity, p.reserved_quantity, p.unit, p.price, p.currency, p.delivery_mode, p.delivery_options, p.geo_zone AS delivery_geo_zone, p.settlement_code AS delivery_settlement_code, public_point.geo_zone AS geo_zone,
+           public_point.settlement_code AS settlement_code, p.latitude, p.longitude, p.pickup_address, p.address_visibility, p.map_location_mode, p.status, p.expires_at, p.created_at, p.updated_at
     FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${listingPublicLocationSql('p', 'geo_zone')}`
 
 const getProductRow = async (queryable: Queryable, id: string, ownerId?: string): Promise<ProductWithPhotos | null> => {
@@ -134,6 +136,7 @@ export const listPopularCategories = async () => {
 export const createProduct = async (user: AuthUser, input: Record<string, unknown>) => {
     const errors = validateProductInput(input)
     if (errors.length) return invalid(errors)
+    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
     if (!postalTermsDefined(input.deliveryOptions as DeliveryOption[] | undefined)) return invalid(['deliveryOptions'])
     if (input.deliveryMode === 'carrier' && !(input.deliveryOptions as DeliveryOption[] | undefined)?.some(option => option.method === 'POSTAL_DELIVERY' && option.postalOperators?.length)) return invalid(['deliveryOptions'])
     if (!await verifiedDeliveryOptions(input.deliveryOptions as ProductInput['deliveryOptions'])) return invalid(['deliveryOptions'])
@@ -188,14 +191,14 @@ export const listProducts = async (query: Record<string, unknown>, user?: AuthUs
     if (query.settlementCode !== undefined) {
         const settlement = getSettlement(query.settlementCode)
         if (!settlement) return invalid(['settlementCode'])
-        conditions.push(settlementCondition('p.settlement_code', 'p.geo_zone', { settlementCode: settlement.code, cityName: settlement.name }, parameters))
+        conditions.push(settlementCondition('public_point.settlement_code', 'public_point.geo_zone', { settlementCode: settlement.code, cityName: settlement.name }, parameters))
     }
     if (typeof query.region === 'string' && query.region.trim()) {
         const region = query.region.trim()
         if (!settlementCodesInRegion(region).length) return invalid(['region'])
-        conditions.push(regionCondition('p.settlement_code', 'p.geo_zone', region, parameters))
+        conditions.push(regionCondition('public_point.settlement_code', 'public_point.geo_zone', region, parameters))
     }
-    if (typeof query.geoZone === 'string' && query.geoZone.trim()) { parameters.push(query.geoZone.trim()); conditions.push(`p.geo_zone ILIKE $${parameters.length}`) }
+    if (typeof query.geoZone === 'string' && query.geoZone.trim()) { parameters.push(query.geoZone.trim()); conditions.push(`public_point.geo_zone ILIKE $${parameters.length}`) }
     const searchParameterStart = parameters.length
     const search = query.searchIn === 'owner'
         ? null
@@ -245,6 +248,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
     if (getSettlement(input.settlementCode) && !('geoZone' in input)) input = { ...input, geoZone: getSettlement(input.settlementCode)!.name }
     const errors = validateProductInput(input, true)
     if (errors.length) return invalid(errors)
+    if ('publicLocation' in input && !await verifyPublicLocation(input.publicLocation as PublicLocation | null)) return invalid(['publicLocation'])
     const allowed: Record<string, string> = { showExactLocation: 'show_exact_location', categoryId: 'category_id', title: 'title', description: 'description', attributes: 'attributes', quantity: 'quantity', unit: 'unit', price: 'price', currency: 'currency', deliveryMode: 'delivery_mode', deliveryOptions: 'delivery_options', geoZone: 'geo_zone', settlementCode: 'settlement_code', address: 'pickup_address', addressVisibility: 'address_visibility', mapLocationMode: 'map_location_mode', latitude: 'latitude', longitude: 'longitude', status: 'status', expiresAt: 'expires_at' }
     const entries = Object.entries(input).filter(([key]) => key in allowed)
     if (!entries.length && !('photos' in input) && !('publicLocation' in input)) return invalid(['product'])

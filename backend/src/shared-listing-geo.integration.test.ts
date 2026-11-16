@@ -25,10 +25,10 @@ if (process.env.DATABASE_URL) {
                 const listingIds: string[] = []
                 for (let index = 0; index < 100; index++) {
                     const privatePoint = { latitude: 50.6199 + (index % 9 - 4) * 0.000001, longitude: 26.2516 + (Math.floor(index / 9) % 9 - 4) * 0.000001 }
-                    const product = await owner.post('/api/products').send({ categoryId, title: `Geo shared product ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...privatePoint, publicLocation: point, mapLocationMode: 'pin', status: 'active' })
+                    const product = await owner.post('/api/products').send({ categoryId, title: `Geo shared product ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...privatePoint, publicLocation: { ...point, settlementCode }, mapLocationMode: 'pin', status: 'active' })
                     expect(product.status, JSON.stringify(product.body)).toBe(201)
                     listingIds.push(product.body.product.id)
-                    const buy = await owner.post('/api/buy-requests').send({ categoryId, title: `Geo shared request ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode, countryCode: 'UA', ...privatePoint, publicLocation: point, mapLocationMode: 'pin' })
+                    const buy = await owner.post('/api/buy-requests').send({ categoryId, title: `Geo shared request ${suffix} ${index}`, description: '', quantity: 1, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode, countryCode: 'UA', ...privatePoint, publicLocation: { ...point, settlementCode }, mapLocationMode: 'pin' })
                     expect(buy.status, JSON.stringify(buy.body)).toBe(201)
                     listingIds.push(buy.body.buyRequest.id)
                 }
@@ -66,10 +66,10 @@ if (process.env.DATABASE_URL) {
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
                 expect((await owner.patch(`/api/products/${productId}`).send(point)).status).toBe(200)
                 expect((await request(app).get(`/api/products/${productId}`)).body.product.coordinates).toEqual(publicPoint)
-                const another = await owner.post('/api/products').send({ categoryId, title: `Geo again ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: point, status: 'active' })
+                const another = await owner.post('/api/products').send({ categoryId, title: `Geo again ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: { ...point, settlementCode }, status: 'active' })
                 expect(another.status).toBe(201)
                 expect((await request(app).get(`/api/products/${another.body.product.id}`)).body.product.coordinates).toEqual(publicPoint)
-                const foreign = await other.post('/api/products').send({ categoryId, title: `Geo foreign ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: point, status: 'active' })
+                const foreign = await other.post('/api/products').send({ categoryId, title: `Geo foreign ${suffix}`, quantity: 1, unit: 'kg', price: 10, currency: 'UAH', deliveryMode: 'pickup', geoZone: 'Рівне', settlementCode, ...point, publicLocation: { ...point, settlementCode }, status: 'active' })
                 expect(foreign.status).toBe(201)
                 expect((await request(app).get(`/api/products/${foreign.body.product.id}`)).body.product.coordinates).toEqual(publicPoint)
 

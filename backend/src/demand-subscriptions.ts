@@ -122,7 +122,7 @@ const verifiedCriteria = async (subscription: DemandSubscription): Promise<Deman
 const matchingRequests = async (subscription: DemandSubscription, user: AuthUser, queryable: Queryable = pool) => {
   const result = await queryable.query(`SELECT r.id, r.title, public_point.geo_area AS "geoArea",
       json_build_object('id', c.id, 'name', c.name) AS category, public_point.settlement_code,
-      COALESCE(r.country_code, CASE WHEN public_point.settlement_code IS NOT NULL THEN 'UA' END) AS country_code,
+      CASE WHEN public_point.settlement_code IS NOT NULL THEN 'UA' ELSE NULL END AS country_code,
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,
@@ -218,7 +218,7 @@ export const deleteDemandSubscription = async (user: AuthUser, id: string) => {
 // Called inside the Request creation transaction. Use exactly the map's public projection.
 export const notifyDemandSubscriptions = async (queryable: Queryable, requestId: string) => {
   const request = await queryable.query(`SELECT r.category_id, r.buyer_id, public_point.settlement_code, public_point.geo_area AS "geoArea", r.created_at,
-      COALESCE(r.country_code, CASE WHEN public_point.settlement_code IS NOT NULL THEN 'UA' END) AS country_code,
+      CASE WHEN public_point.settlement_code IS NOT NULL THEN 'UA' ELSE NULL END AS country_code,
       r.requested_quantity::float8 AS quantity, r.unit, r.min_unit_price::float8 AS min_price,
       r.max_unit_price::float8 AS max_price, r.currency, r.receipt_method, r.delivery_options,
       (r.receipt_method IS NULL AND r.preferred_delivery = 'preferred') AS delivery_preferred,

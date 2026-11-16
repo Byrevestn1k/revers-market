@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import AddressInput from './AddressInput'
 import LocationPointPicker from './LocationPointPicker'
+import SettlementPicker from './SettlementPicker'
 import { validCoordinates, type AddressValue, type ListingMapLocationMode } from './address-model'
 import { FieldError } from './ListingFields'
-import { hereRequest, settlementType } from './settlement-model'
+import { findSettlements, hereRequest, matchesSettlement, settlementType } from './settlement-model'
 
 type ProfileLocation = { location?: string | null; settlement?: AddressValue['settlement']; addressSettlement?: AddressValue['settlement']; addressCoordinates?: AddressValue['coordinates']; mapLocation?: { mode?: string; latitude?: number | null; longitude?: number | null } }
 
@@ -32,6 +33,8 @@ export default function ListingLocationFields({ value, onChange, request, error,
     const [pinLabel, setPinLabel] = useState('')
     const pinLookup = useRef<AbortController | null>(null)
     const profileLookup = useRef(0)
+    const valueRef = useRef(value)
+    valueRef.current = value
     const mode: ListingMapLocationMode = value.mapLocationMode ?? 'profile'
     const displayLabel = mode === 'pin' && pinLabel ? pinLabel : listingLocationLabel(value)
     const change = (next: AddressValue) => { onChange(next); setMessage('') }
@@ -44,7 +47,7 @@ export default function ListingLocationFields({ value, onChange, request, error,
             const mapCandidate = profile.mapLocation?.latitude != null && profile.mapLocation.longitude != null ? { latitude: Number(profile.mapLocation.latitude), longitude: Number(profile.mapLocation.longitude) } : null
             const profilePoint = validCoordinates(mapCandidate) ? mapCandidate : validCoordinates(profile.addressCoordinates) ? profile.addressCoordinates : null
             const settlement = profile.mapLocation?.mode && profile.mapLocation.mode !== 'approximate' ? profile.settlement ?? profile.addressSettlement : profile.addressSettlement ?? profile.settlement
-            change({ ...value, city: settlement?.name ?? profile.location ?? '', settlement, coordinates: profilePoint, publicLocationConfirmed: false, mapLocationMode: 'profile' })
+            change({ ...value, city: settlement?.name ?? profile.location ?? '', settlement, publicSettlement: null, coordinates: profilePoint, publicLocationConfirmed: false, mapLocationMode: 'profile' })
             if (!profilePoint) setMessage('У профілі ще не визначено місце. Оберіть точку або адресу для цього оголошення.')
         } catch { if (current === profileLookup.current) setMessage('Не вдалося завантажити місце з профілю.') }
         finally { if (current === profileLookup.current) setBusy(false) }
@@ -62,17 +65,21 @@ export default function ListingLocationFields({ value, onChange, request, error,
         change({ ...value, mapLocationMode: nextMode })
     }
     const setPoint = (coordinates: AddressValue['coordinates']) => {
-        change({ ...value, coordinates, mapLocationMode: 'pin', publicLocationConfirmed: true })
+        change({ ...value, coordinates, publicSettlement: null, mapLocationMode: 'pin', publicLocationConfirmed: true })
         pinLookup.current?.abort()
         if (!validCoordinates(coordinates)) { setPinLabel(''); return }
         const controller = new AbortController()
         pinLookup.current = controller
         setPinLabel('Визначаємо населений пункт…')
         void hereRequest('revgeocode', { at: `${coordinates.latitude},${coordinates.longitude}`, limit: '1' }, controller.signal)
-            .then(items => {
+            .then(async items => {
                 if (controller.signal.aborted) return
                 const address = items[0]?.address
                 setPinLabel([address?.state, address?.city || address?.district].filter(Boolean).join(', ') || 'вибрана точка на мапі')
+                const names = [address?.district, address?.city].filter((name): name is string => Boolean(name))
+                const candidates = (await Promise.all(names.map(name => findSettlements(name, controller.signal)))).flat()
+                const matches = candidates.filter((candidate, index) => candidates.findIndex(other => other.code === candidate.code) === index && matchesSettlement(items[0], candidate))
+                if (!controller.signal.aborted && matches.length === 1) onChange({ ...valueRef.current, publicSettlement: matches[0] })
             })
             .catch(() => { if (!controller.signal.aborted) setPinLabel('вибрана точка на мапі') })
     }
@@ -81,8 +88,10 @@ export default function ListingLocationFields({ value, onChange, request, error,
         {displayLabel && <p className="listing-location-note" role="status"><strong>Місце: {displayLabel}</strong></p>}
         {mode === 'profile' && <p className="listing-location-note">Використовується вибране місце з профілю. Точність показу для цього оголошення обирається окремо.</p>}
         {mode === 'pin' && <p className="listing-location-note">Натисніть на мапу або перетягніть позначку до потрібного місця. Саме цю точку побачать інші.</p>}
-        {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', showExactLocation: value.showExactLocation, publicLocationConfirmed: false })} onBusyChange={setAddressBusy} name="address" /></>}
+        {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', showExactLocation: value.showExactLocation, publicSettlement: next.settlement ?? null, publicLocationConfirmed: false })} onBusyChange={setAddressBusy} name="address" /></>}
         <LocationPointPicker point={value.coordinates} onChange={setPoint} />
+        <p className="listing-location-note">Підтвердьте населений пункт вибраного публічного орієнтира. Він не змінює адресу доставки.</p>
+        <SettlementPicker label="Публічний населений пункт" value={value.publicSettlement ?? null} onChange={publicSettlement => { pinLookup.current?.abort(); change({ ...value, publicSettlement }) }} />
         {!hidePrivacy && <LocationPrivacyControl value={value} onChange={change} />}
         <p className="listing-location-note" role="status">{busy ? 'Завантажуємо місце профілю…' : validCoordinates(value.coordinates) ? '✓ Точку для мапи визначено' : 'Оберіть місце для мапи.'}</p>
         {message && <p className="listing-location-note" role="status">{message}</p>}<FieldError message={error} />

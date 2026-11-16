@@ -21,6 +21,6 @@ describe('listing location privacy', () => {
     it('publishes the selected landmark only after confirmation', () => {
         const location = { ...emptyAddress(), coordinates: { latitude: 50.6199, longitude: 26.2516 } }
         expect(addressFields(location).publicLocation).toBeNull()
-        expect(addressFields({ ...location, publicLocationConfirmed: true }).publicLocation).toEqual(location.coordinates)
+        expect(addressFields({ ...location, publicLocationConfirmed: true, publicSettlement: { code: 'UA56060470010041018', name: 'Рівне', type: 'city', district: '', region: 'Рівненська область', community: '' } }).publicLocation).toEqual({ ...location.coordinates, settlementCode: 'UA56060470010041018' })
     })
 })
