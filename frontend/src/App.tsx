@@ -52,7 +52,7 @@ import DemandSubscriptions from './DemandSubscriptions'
 import { countryName, criteriaDraft, receiptLabel, receiptLabels, type ReceiptMethod, type SubscriptionCriteria } from './subscription-criteria'
 import SubscriptionCriteriaFields from './SubscriptionCriteriaFields'
 import { COUNTRIES } from './countries'
-import { RequestOffers, OfferDetails, OfferImage, DealChat, ChatActions, closeChatActionMenus, OrderResultDialog, OrderContact, ParticipantActions, ConfirmationDialog, DealDialog, TextEntryDialog, dealStatusText, failureReasons } from './DealInteraction'
+import { RequestOffers, OfferDetails, OfferImage, DealChat, ChatActions, closeChatActionMenus, OrderResultDialog, OrderContact, OrderDeliveryAddress, ParticipantActions, ConfirmationDialog, DealDialog, TextEntryDialog, dealStatusText, failureReasons } from './DealInteraction'
 import { MessagesContext, MessageUnreadBadge } from './messages-state'
 import type { Conversation } from './messages-state'
 import { conversationIdForPath, legacyDestination, mobileTabForPath, productEditIdForPath, productEditPath, viewForPath, viewRoutes, type AppView } from './navigation'
@@ -1775,6 +1775,7 @@ function OrdersView({ notify, viewerId }: { notify: (message: string) => void; v
                 {(['accepted', 'in_progress', 'completed'].includes(order.status) || order.source === 'direct_product' && ['buyer_marked_completed', 'seller_marked_completed'].includes(order.status)) && !order.dispute && <button className="outline-button" onClick={() => setDisputeOrder(order)}>⚠ Спір</button>}
                 {order.dispute?.status === 'open' && <><button className="primary-button compact" onClick={() => setResolutionDialog({ order, outcome: 'completed' })}>Вирішити: виконано</button><button className="outline-button compact" onClick={() => setResolutionDialog({ order, outcome: 'cancelled' })}>Вирішити: скасувати</button></>}
                 <button className="outline-button" onClick={() => openChat(order)}>{order.buyer.id === viewerId ? 'Написати продавцю' : 'Написати покупцю'}</button>
+                {order.buyRequestId && ['accepted', 'selected', 'in_progress', 'buyer_marked_completed', 'seller_marked_completed', 'completed'].includes(order.status) && <OrderDeliveryAddress id={order.id} http={request} />}
                 {['in_progress','buyer_marked_completed','seller_marked_completed','completed','disputed'].includes(order.status) && <OrderContact id={order.id} http={request} />}
                 {order.status === 'completed' && !order.myReviewCreated && <button className="outline-button" onClick={() => setReviewing(reviewing === order.id ? '' : order.id)}>Залишити відгук</button>}
             </div>

@@ -72,6 +72,13 @@ export function OrderContact({ id, http }: { id: string; http: Http }) {
     return <span>{contact ? contact.phone ? <a className="outline-button" href={`tel:${contact.phone}`}>Зателефонувати: {contact.phone}</a> : <small>{contact.message}</small> : <button className="text-button" disabled={busy} onClick={async () => { setBusy(true); try { setContact(await http(`/api/orders/${id}/contact`)) } catch(caught) {setError((caught as Error).message)} finally {setBusy(false)} }}>Показати телефон</button>}{error && <small role="alert">{error}</small>}</span>
 }
 
+export function OrderDeliveryAddress({ id, http }: { id: string; http: Http }) {
+    const [address, setAddress] = useState<string | null | undefined>(undefined)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    return <span>{address !== undefined ? <small>{address ? `Адреса доставки: ${address}` : 'Адресу доставки не вказано'}</small> : <button className="text-button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { const result = await http(`/api/orders/${id}/delivery-address`); setAddress(result.deliveryAddress ?? null) } catch (caught) { setError((caught as Error).message) } finally { setBusy(false) } }}>Показати адресу доставки</button>}{error && <small role="alert">{error}</small>}</span>
+}
+
 export function ParticipantActions({ id, http, notify }: { id: string; http: Http; notify: Notify }) {
     const [busy, setBusy] = useState(false)
     const [blocked, setBlocked] = useState(false)

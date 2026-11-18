@@ -5,9 +5,11 @@ import { verifyQaIsolation } from './qa-isolation'
 
 test('private deal address and independent request and subscription locations', async ({ browser }) => {
     test.setTimeout(300000)
-    const buyer = await browser.newContext({ viewport: { width: 390, height: 900 } })
-    const seller = await browser.newContext(), outsider = await browser.newContext(), guest = await browser.newContext()
+    const viewport = { width: Number(process.env.STEP36_WIDTH ?? 390), height: 900 }
+    const buyer = await browser.newContext({ viewport })
+    const seller = await browser.newContext({ viewport }), outsider = await browser.newContext(), guest = await browser.newContext({ viewport })
     await verifyQaIsolation(buyer.request)
+    for (const context of [buyer, seller, guest]) await context.addInitScript(() => localStorage.setItem('deshchotreba-onboarding-v1', 'done'))
     const db = new Client({ connectionString: process.env.DATABASE_URL }); await db.connect()
     const ids: string[] = []
     const suffix = String(Date.now()).slice(-8), base = { latitude: 50.6199, longitude: 26.2516 }, code = 'UA56060470010041018'
@@ -40,10 +42,18 @@ test('private deal address and independent request and subscription locations', 
             const r = await guest.request.get(path); expect(r.ok()).toBeTruthy(); expect(await r.text()).not.toContain(secret)
         }
         const page = await buyer.newPage(); page.setDefaultTimeout(30000)
-        await page.goto('/my/requests')
+        await page.goto('/orders')
         const browserAddress = await page.evaluate(async path => { const r = await fetch(path); return { status: r.status, body: await r.json() } }, `/api/orders/${order.id}/delivery-address`)
         expect(browserAddress.status).toBe(200); expect(browserAddress.body.deliveryAddress).toBe(secret)
-        const intro = page.getByRole('button', { name: 'Пропустити вступ' }); await intro.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {}); if (await intro.isVisible()) await intro.click()
+        const buyerOrder = page.locator(`#order-${order.id}`)
+        await buyerOrder.getByRole('button', { name: 'Показати адресу доставки' }).click()
+        await expect(buyerOrder.getByText(`Адреса доставки: ${secret}`)).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+        const sellerPage = await seller.newPage(); await sellerPage.goto('/orders')
+        const sellerOrder = sellerPage.locator(`#order-${order.id}`)
+        await sellerOrder.getByRole('button', { name: 'Показати адресу доставки' }).click()
+        await expect(sellerOrder.getByText(`Адреса доставки: ${secret}`)).toBeVisible()
+        await page.goto('/my/requests')
         await page.getByRole('button', { name: 'Редагувати', exact: true }).click()
         const section = page.locator('[data-guide="listing-location"]')
         await section.getByRole('combobox', { name: 'Місце цього оголошення' }).selectOption('profile')
@@ -59,6 +69,13 @@ test('private deal address and independent request and subscription locations', 
         expect(moved.coordinates).not.toEqual(base)
         const markers = (await (await guest.request.get('/api/map/markers?latitude=50.6199&longitude=26.2516&radiusKm=5&nearby=true')).json()).markers
         expect(markers.find((item: { id: string }) => item.id === request.id)).toMatchObject(moved.coordinates)
+        await guest.addInitScript(city => localStorage.setItem('deshchotreba.home-city', JSON.stringify(city)), { name: 'Рівне', ...base })
+        const mapPage = await guest.newPage(); await mapPage.goto('/map')
+        await mapPage.getByPlaceholder('Наприклад, велосипед Trek').fill(request.title)
+        await mapPage.getByRole('button', { name: 'Знайти', exact: true }).click()
+        await expect(mapPage.locator('.leaflet-marker-icon').filter({ has: mapPage.locator('.map-pin-request') })).toBeVisible({ timeout: 60000 })
+        const marker = mapPage.locator('.leaflet-marker-icon').filter({ has: mapPage.locator('.map-pin-request') }); await marker.click()
+        await expect(mapPage.getByText(request.title).first()).toBeVisible()
         await page.goto('/my/requests'); await page.getByRole('button', { name: 'Редагувати', exact: true }).click()
         await expect(page.locator('[data-guide="listing-location"] .profile-public-pin')).toBeVisible()
         await page.goto('/settings/demand-subscriptions'); await page.getByRole('button', { name: 'Додати підписку' }).click()
