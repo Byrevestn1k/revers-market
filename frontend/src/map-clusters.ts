@@ -52,8 +52,21 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
         const preview = type === 'cluster' ? 'count' : type === 'seller' ? 'avatar' : (first.kind === 'product' && first.photoUrl ? 'photo' : 'category')
         return { id: `${type}:${first.kind}:${first.id}`, type, preview, items, latitude: first.latitude, longitude: first.longitude, anchor, ...anchor, size: preview === 'category' ? 40 : 44, displaced: false }
     }
+    // Keep all listings at the same public point together, including the
+    // currently selected page and listings belonging to different sellers.
+    const samePoint = new Map<string, SellerProductPoint[]>()
+    for (const point of points) {
+        const key = `${point.latitude}:${point.longitude}`
+        const group = samePoint.get(key) ?? []
+        group.push(point); samePoint.set(key, group)
+    }
+    const unique: SellerProductPoint[] = []
+    for (const group of samePoint.values()) {
+        if (group.length > 1) candidates.push(makeNode(group, 'cluster'))
+        else unique.push(group[0])
+    }
     for (const kind of ['product', 'buyRequest'] as const) {
-        const items = points.filter((point) => point.kind === kind).sort((a, b) => a.id.localeCompare(b.id))
+        const items = unique.filter((point) => point.kind === kind).sort((a, b) => a.id.localeCompare(b.id))
         if (stage === 'count' && options.mode !== 'products') {
             for (const group of clusterMapProducts(items, options.zoom, project, 'count')) {
                 const type = group.products.length === 1 ? (kind === 'product' ? 'product' : 'request') : 'cluster'

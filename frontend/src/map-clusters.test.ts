@@ -34,4 +34,24 @@ describe('map clusters', () => {
         expect(nodes[0]).toMatchObject({ type: 'cluster' })
         expect(nodes[0].items).toHaveLength(2)
     })
+    it('keeps all sellers and selected listings at the same point in one group', () => {
+        for (const count of [2, 5, 20, 110]) {
+            const points = Array.from({ length: count }, (_, index) => point(String(index), 'product'))
+            const selectedIds = new Set(points.slice(0, 8).map(item => item.id))
+            for (const zoom of [12, 16, 18]) {
+                const nodes = buildMapNodes(points, project, { ...options, zoom, selectedIds })
+                expect(nodes).toHaveLength(1)
+                expect(nodes[0].items).toHaveLength(count)
+                expect(new Set(nodes[0].items.map(item => item.id)).size).toBe(count)
+                expect(new Set(nodes[0].items.map(item => item.owner?.id)).size).toBe(count)
+            }
+        }
+    })
+    it.each([2, 5, 20, 110])('retains all %i nearby results with distinct public points', (count) => {
+        const points = Array.from({ length: count }, (_, index) => point(String(index), 'product', 50.45 + index / 100000, 30.52 + index / 100000))
+        const nodes = buildMapNodes(points, project, options)
+        expect(nodes.flatMap(node => node.items)).toHaveLength(count)
+        expect(new Set(nodes.flatMap(node => node.items.map(item => item.id))).size).toBe(count)
+        expect(nodes.flatMap(node => node.items.map(item => item.latitude)).sort((a, b) => a - b)).toEqual(points.map(item => item.latitude))
+    })
 })

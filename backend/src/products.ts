@@ -189,6 +189,17 @@ export const listProducts = async (query: Record<string, unknown>, user?: AuthUs
     }
     if (typeof query.ownerUsername === 'string' && query.ownerUsername.trim()) { parameters.push(query.ownerUsername.trim().toLowerCase()); conditions.push(`u.username_normalized = $${parameters.length}`) }
     if (typeof query.categoryId === 'string' && query.categoryId) { parameters.push(query.categoryId); conditions.push(categoryFilterSql('p.category_id', parameters.length)) }
+    for (const [field, operator] of [['minPrice', '>='], ['maxPrice', '<=']] as const) {
+        if (query[field] === undefined || query[field] === '') continue
+        const value = Number(query[field])
+        if (!Number.isFinite(value) || value < 0) return invalid([field])
+        conditions.push(`p.price ${operator} $${parameters.push(value)}`)
+    }
+    if (query.deliveryMethod !== undefined && query.deliveryMethod !== '') {
+        if (typeof query.deliveryMethod !== 'string' || !['SELF_PICKUP', 'SELLER_DELIVERY', 'POSTAL_DELIVERY', 'FLEXIBLE'].includes(query.deliveryMethod)) return invalid(['deliveryMethod'])
+        const index = parameters.push(query.deliveryMethod)
+        conditions.push(`(p.delivery_options @> jsonb_build_array(jsonb_build_object('method', $${index}::text)) OR (p.delivery_options IS NULL AND p.delivery_mode = CASE $${index}::text WHEN 'SELF_PICKUP' THEN 'pickup' WHEN 'SELLER_DELIVERY' THEN 'seller_delivery' WHEN 'POSTAL_DELIVERY' THEN 'carrier' ELSE 'flexible' END))`)
+    }
     if (query.settlementCode !== undefined) {
         const settlement = getSettlement(query.settlementCode)
         if (!settlement) return invalid(['settlementCode'])
@@ -219,7 +230,7 @@ export const listProducts = async (query: Record<string, unknown>, user?: AuthUs
         if (query.rateId !== undefined && (typeof query.rateId !== 'string' || !/^[a-f0-9]{24}$/.test(query.rateId))) return invalid(['rateId'])
         rateSet = await exchangeRates.get(query.rateId as string | undefined)
         if (!rateSet) return { status: 503, body: { error: 'RATES_UNAVAILABLE', message: 'Сортування за ціною тимчасово недоступне' } }
-        const unsupported = await pool.query(`SELECT 1 FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id WHERE ${conditions.join(' AND ')} AND p.price IS NOT NULL AND p.currency NOT IN ('UAH', 'USD', 'EUR', 'PLN') LIMIT 1`, parameters)
+        const unsupported = await pool.query(`SELECT 1 FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${listingPublicLocationSql('p', 'geo_zone')} WHERE ${conditions.join(' AND ')} AND p.price IS NOT NULL AND p.currency NOT IN ('UAH', 'USD', 'EUR', 'PLN') LIMIT 1`, parameters)
         if (unsupported.rowCount) return { status: 503, body: { error: 'RATES_UNAVAILABLE', message: 'Сортування за ціною тимчасово недоступне' } }
         parameters.push(rateSet.rates.USD, rateSet.rates.EUR, rateSet.rates.PLN)
         const n = parameters.length
@@ -240,7 +251,7 @@ export const listProducts = async (query: Record<string, unknown>, user?: AuthUs
         }
     }
     const products = rows.rows.map(row => ({ ...row, photos: photosByProduct.get(row.id) ?? [] }))
-    const total = rows.rows.length ? Number(rows.rows[0].total_count) : page === 1 ? 0 : Number((await pool.query<{ count: string }>(`SELECT count(*) FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id WHERE ${where}`, countParameters)).rows[0].count)
+    const total = rows.rows.length ? Number(rows.rows[0].total_count) : page === 1 ? 0 : Number((await pool.query<{ count: string }>(`SELECT count(*) FROM products p JOIN users u ON u.id = p.owner_id JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${listingPublicLocationSql('p', 'geo_zone')} WHERE ${where}`, countParameters)).rows[0].count)
     return { status: 200, body: { products: products.map((product) => toProductDto(product, product.owner_id === user?.id)), pagination: { page, limit, total, pages: Math.ceil(total / limit) }, ...(rateSet ? { rateSet } : {}) } }
 }
 

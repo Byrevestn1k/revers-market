@@ -226,6 +226,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [viewport, setViewport] = useState<MapViewport | null>(null)
     const [expanded, setExpanded] = useState(false)
     const [selection, updateSelection] = useState<MapSelection | null>(null)
+    const [groupOwner, setGroupOwner] = useState('')
+    const [groupCategory, setGroupCategory] = useState('')
+    const [groupQuery, setGroupQuery] = useState('')
     const [activeMarkerKey, setActiveMarkerKey] = useState<string | null>(null)
     const [resultPage, setResultPage] = useState(() => restored?.resultPage ?? 1)
     useEffect(() => {
@@ -234,7 +237,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         try { sessionStorage.setItem('discoverMapState', JSON.stringify(state)) } catch { /* Search remains usable when browser storage is unavailable. */ }
     }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
-    const setSelection = (next: MapSelection | null) => { updateSelection(next); if (!next) setActiveMarkerKey(null) }
+    const setSelection = (next: MapSelection | null) => { updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) setActiveMarkerKey(null) }
     const updateSummaryArrows = () => {
         const panel = summaryElement.current
         if (panel) setSummaryArrows({ up: panel.scrollTop > 2, down: panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2 })
@@ -281,7 +284,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         return [...points.values()]
     }, [areaMarkers, scopedMarkers, selection, viewport])
     const showSellerList = !selection && (displayMode === 'sellers' || (displayMode === 'adaptive' && !filtered))
-    const resultItems = useMemo(() => showSellerList ? [...sellers, ...areaMarkers.filter((item) => item.kind === 'buyRequest')] : scopedMarkers, [showSellerList, sellers, areaMarkers, scopedMarkers])
+    const groupFilteredMarkers = useMemo(() => scopedMarkers.filter(item => !selection || ((!groupOwner || item.owner?.id === groupOwner) && (!groupCategory || categoryTrail(categories, item.category.id, categoryById).some(category => category.id === groupCategory)) && (!groupQuery.trim() || item.title.toLocaleLowerCase('uk-UA').includes(groupQuery.trim().toLocaleLowerCase('uk-UA'))))), [scopedMarkers, selection, groupOwner, groupCategory, groupQuery, categories, categoryById])
+    const resultItems = useMemo(() => showSellerList ? [...sellers, ...areaMarkers.filter((item) => item.kind === 'buyRequest')] : groupFilteredMarkers, [showSellerList, sellers, areaMarkers, groupFilteredMarkers])
+    const groupOwners = useMemo(() => [...new Map(scopedMarkers.filter(item => item.owner).map(item => [item.owner!.id, item.owner!])).values()], [scopedMarkers])
+    const groupCategories = useMemo(() => [...new Map(scopedMarkers.filter(item => !groupOwner || item.owner?.id === groupOwner).flatMap(item => categoryTrail(categories, item.category.id, categoryById)).map(item => [item.id, item])).values()], [scopedMarkers, groupOwner, categories, categoryById])
     const pageSize = selection ? 8 : 20
     const resultPages = Math.max(1, Math.ceil(resultItems.length / pageSize))
     const activePage = Math.min(resultPage, resultPages)
@@ -292,7 +298,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const groupedCount = visibleGeoGroups.reduce((sum, group) => sum + group.count, 0)
     const selectionOwner = selection && scopedMarkers.length && scopedMarkers.every(item => item.owner?.id === scopedMarkers[0].owner?.id) ? scopedMarkers[0].owner : null
     const scope = selection ? selectionOwner?.nickname || selectionOwner?.username || 'Обрана точка' : ''
-    useEffect(() => { onResultsChange?.({ markers: scopedMarkers, loading, error, query: mapSearch, scope, groupedCount }) }, [onResultsChange, scopedMarkers, loading, error, mapSearch, scope, groupedCount])
+    useEffect(() => { onResultsChange?.({ markers: groupFilteredMarkers, loading, error, query: mapSearch, scope, groupedCount }) }, [onResultsChange, groupFilteredMarkers, loading, error, mapSearch, scope, groupedCount])
     const categorySuggestions = useMemo(() => {
         const counts = new Map<string, { category: Category; count: number }>()
         for (const marker of scopedMarkers) {
@@ -311,6 +317,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         return () => window.clearTimeout(timer)
     }, [mapQuery])
     useEffect(() => { setResultPage(1) }, [categoryId, mapSearch, selection])
+    useEffect(() => { setResultPage(1); setActiveMarkerKey(null) }, [groupOwner, groupCategory, groupQuery])
     useEffect(() => { setSelection(null); setResultPage(1) }, [categoryId, deliveryMethod, mapSearch, geoZone, region, geoSettlement?.code, showProducts, showBuyRequests, searchIn])
     useEffect(() => {
         if (!activeMarker) { setPreviewDetail(null); return }
@@ -515,7 +522,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         const map = mapInstance.current, layer = markerLayer.current
         if (!map || !layer || !viewport) return
         layer.clearLayers(); markerElements.current.clear()
-        const nodes = buildMapNodes(displayMarkers, (item) => map.latLngToContainerPoint([item.latitude, item.longitude]), {
+        const points = selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
+        const nodes = buildMapNodes(points, (item) => map.latLngToContainerPoint([item.latitude, item.longitude]), {
             zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds,
             reservedPoints: homeLocation ? [map.latLngToContainerPoint([homeLocation.latitude, homeLocation.longitude])] : [],
         })
@@ -537,7 +545,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 const bounds = group.bounds
                 const nextZoom = group.level === 'region' ? 9 : Math.min(14, Math.max(zoom + 2, 12))
                 const area = L.latLngBounds([[bounds.south, bounds.west], [bounds.north, bounds.east]])
-                if (area.isValid() && bounds.south !== bounds.north && bounds.west !== bounds.east && map.getBoundsZoom(area.pad(.2)) > zoom) map.flyToBounds(area.pad(.2), { duration: .6, maxZoom: nextZoom })
+                if (area.isValid() && (bounds.south !== bounds.north || bounds.west !== bounds.east)) map.flyToBounds(area.pad(.2), { duration: .6, maxZoom: nextZoom })
                 else map.flyTo([group.latitude, group.longitude], nextZoom, { duration: .6 })
             })
             marker.addTo(layer)
@@ -561,19 +569,24 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.bindTooltip(tooltip)
             marker.on('click', () => {
                 if (node.items.length === 1 || node.type === 'product' || node.type === 'request') { showMarkerPreview(node.items[0]); return }
-                showGroupPreview(node.items)
+                if (!(selection && (groupOwner || groupCategory || groupQuery.trim()) && node.items.every(item => scopedMarkers.some(selected => markerKey(selected) === markerKey(item))))) showGroupPreview(node.items)
                 if (node.type === 'seller' && node.items[0].owner) {
                     const points = markers.filter(item => item.owner?.id === node.items[0].owner.id && item.kind === node.items[0].kind)
                     if (points.length) map.fitBounds(L.latLngBounds(points.map(point => [point.latitude, point.longitude])), { padding: [55, 55], maxZoom: points.length === 1 ? 14 : 16 })
                     return
                 }
-                if (node.type === 'cluster') focusMap(node, 'cluster')
+                if (node.type === 'cluster') {
+                    const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
+                    const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
+                    if (distinct) map.fitBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 18 })
+                    else revealSummary()
+                }
             })
             marker.addTo(layer)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
         if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, resultPages])
+    }, [displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
@@ -642,7 +655,12 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>{sellerProfile.exactAddress || sellerProfile.location || 'Місце не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
-                <p className="map-result-count">{visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : selection ? scopedMarkers.length + ' оголошень за вашим пошуком' : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                <p className="map-result-count">{visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : selection ? `${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} продавців` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                {selection && scopedMarkers.length > 1 && <div className="map-group-filters">
+                    <label>Пошук у групі<input value={groupQuery} onChange={event => setGroupQuery(event.target.value)} placeholder="Назва товару" /></label>
+                    <label>Продавець<select value={groupOwner} onChange={event => { setGroupOwner(event.target.value); setGroupCategory('') }}><option value="">Усі продавці</option>{groupOwners.map(owner => <option key={owner.id} value={owner.id}>{owner.nickname || owner.username}</option>)}</select></label>
+                    <label>Категорія / підкатегорія<select value={groupCategory} onChange={event => setGroupCategory(event.target.value)}><option value="">Усі категорії</option>{groupCategories.map(category => <option key={category.id} value={category.id}>{categoryTrail(categories, category.id, categoryById).map(part => part.name).join(' → ')}</option>)}</select></label>
+                </div>}
                 <button type="button" className="map-back-to-map text-button" onClick={() => mapElement.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>↑ До мапи</button>
                 <p>{guidance}</p>
                 {!subscriptionId && categorySuggestions.length > 0 && <div className="map-category-suggestions"><strong>{categoryId ? 'Уточнити підкатегорію' : 'Категорії в цій області'}</strong><div>{categorySuggestions.map(({ category, count }) => <button type="button" key={category.id} onClick={() => chooseCategory(category.id)}><CategoryImage category={category} /><span>{category.name}</span><b>{count}</b></button>)}</div></div>}
@@ -977,18 +995,45 @@ function BuyRequestPage({ id, user, mine, notify, onAccount, onCreate, onChat, f
     {item.buyer?.id !== user?.id && <CategoryReportButton targetType="buy_request" targetId={item.id} user={user} onAccount={onAccount} />}</div></article><CompactPersonCard profile={buyer} role="Покупець" favorite={Boolean(buyer && favoriteKeys.has(favoriteKey('profile', buyer.id)))} onFavorite={user ? onFavorite : undefined} /></div>}</PublicPage>
 }
 
-function PublicProfilePage({ username, user, onAccount, onCreate, favoriteKeys, onFavorite }: { username: string; user: User | null; onAccount: () => void; onCreate: () => void; favoriteKeys: Set<string>; onFavorite: (targetType: 'product' | 'buy_request' | 'profile', targetId: string) => Promise<void> }) {
+function PublicProfilePage({ username, user, categories, onAccount, onCreate, favoriteKeys, onFavorite }: { username: string; user: User | null; categories: Category[]; onAccount: () => void; onCreate: () => void; favoriteKeys: Set<string>; onFavorite: (targetType: 'product' | 'buy_request' | 'profile', targetId: string) => Promise<void> }) {
     const [profile, setProfile] = useState<PublicProfile | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<'products' | 'requests' | 'reviews'>('products')
     const [products, setProducts] = useState<Product[]>([]), [buyRequests, setBuyRequests] = useState<BuyRequest[]>([]), [reviews, setReviews] = useState<{ id: string; rating: number; body: string; createdAt: string; reviewerUsername: string }[]>([])
+    const [profileQuery, setProfileQuery] = useState(''), [profileCategory, setProfileCategory] = useState(''), [profilePlace, setProfilePlace] = useState(''), [profileDelivery, setProfileDelivery] = useState(''), [profileMin, setProfileMin] = useState(''), [profileMax, setProfileMax] = useState('')
+    const [profilePage, setProfilePage] = useState(1), [profileTotal, setProfileTotal] = useState(0), [requestTotal, setRequestTotal] = useState(0), [profilePages, setProfilePages] = useState(1), [listLoading, setListLoading] = useState(false), [listError, setListError] = useState('')
+    const [allProductCount, setAllProductCount] = useState(0), [allRequestCount, setAllRequestCount] = useState(0)
+    useEffect(() => { setProfilePage(1) }, [username, tab, profileQuery, profileCategory, profilePlace, profileDelivery, profileMin, profileMax])
     useEffect(() => { const id = new URLSearchParams(window.location.search).get('review'); if (id && reviews.some(review => review.id === id)) { setTab('reviews'); window.setTimeout(() => document.getElementById(`review-${id}`)?.scrollIntoView({ block: 'center' }), 0) } }, [reviews])
     useEffect(() => {
         let active = true
         setError(''); setProfile(null)
-        Promise.all([request('/api/profiles/' + encodeURIComponent(username) + '?includeReviews=1'), request('/api/products?limit=50&ownerUsername=' + encodeURIComponent(username)), request('/api/buy-requests?buyerUsername=' + encodeURIComponent(username))])
-            .then(async ([profileResult, productsResult, requestsResult]) => { const profileReviews = profileResult.reviews ?? (await request('/api/profiles/' + encodeURIComponent(username) + '/reviews')).reviews; if (active) { setProfile(profileResult.profile); setProducts(productsResult.products); setBuyRequests(requestsResult.buyRequests); setReviews(profileReviews) } })
+        request('/api/profiles/' + encodeURIComponent(username) + '?includeReviews=1')
+            .then(async result => { const profileReviews = result.reviews ?? (await request('/api/profiles/' + encodeURIComponent(username) + '/reviews')).reviews; if (active) { setProfile(result.profile); setReviews(profileReviews) } })
             .catch(error => { if (active) setError(error.message) })
         return () => { active = false }
     }, [username])
+    useEffect(() => {
+        const controller = new AbortController()
+        Promise.all([request('/api/products?limit=1&ownerUsername=' + encodeURIComponent(username), { signal: controller.signal }), request('/api/buy-requests?limit=1&buyerUsername=' + encodeURIComponent(username), { signal: controller.signal })]).then(([productsResult, requestsResult]) => { if (!controller.signal.aborted) { setAllProductCount(productsResult.pagination.total); setAllRequestCount(requestsResult.pagination.total) } }).catch(() => {})
+        return () => controller.abort()
+    }, [username])
+    useEffect(() => {
+        if (tab === 'reviews') return
+        const controller = new AbortController()
+        const params = new URLSearchParams({ page: String(profilePage), limit: '20', searchIn: 'title' })
+        params.set(tab === 'products' ? 'ownerUsername' : 'buyerUsername', username)
+        if (profileQuery.trim()) params.set('q', profileQuery.trim())
+        if (profileCategory) params.set('categoryId', profileCategory)
+        if (profilePlace.trim()) params.set('geoZone', profilePlace.trim())
+        if (profileDelivery) params.set('deliveryMethod', profileDelivery)
+        if (profileMin) params.set('minPrice', profileMin)
+        if (profileMax) params.set('maxPrice', profileMax)
+        setListLoading(true)
+        const timer = window.setTimeout(() => { request(`/api/${tab === 'products' ? 'products' : 'buy-requests'}?${params}`, { signal: controller.signal })
+            .then(result => { if (controller.signal.aborted) return; if (tab === 'products') { setProducts(result.products); setProfileTotal(result.pagination.total) } else { setBuyRequests(result.buyRequests); setRequestTotal(result.pagination.total) }; setProfilePages(Math.max(1, result.pagination.pages)); setListError('') })
+            .catch(error => { if (!controller.signal.aborted) setListError(error.message) })
+            .finally(() => { if (!controller.signal.aborted) setListLoading(false) }) }, 250)
+        return () => { window.clearTimeout(timer); controller.abort() }
+    }, [username, tab, profilePage, profileQuery, profileCategory, profilePlace, profileDelivery, profileMin, profileMax])
     const [chatBusy, setChatBusy] = useState(false)
     const [chatError, setChatError] = useState('')
     const startProfileChat = async () => {
@@ -1000,7 +1045,7 @@ function PublicProfilePage({ username, user, onAccount, onCreate, favoriteKeys, 
     }
     const date = (value: string) => new Date(value).toLocaleDateString('uk-UA', { year: 'numeric', month: 'long' })
     const seen = profile?.lastSeenAt ? new Date(profile.lastSeenAt).toLocaleString('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }) : 'ще не заходив'
-    return <PublicPage user={user} onAccount={onAccount} onCreate={onCreate} favoriteKeys={favoriteKeys} onFavorite={onFavorite}>{profile && <ContextAdminTools resource="users" id={profile.id} signedIn={Boolean(user)} />}{error ? <p className="form-error">{error}</p> : !profile ? <p>Завантажуємо профіль…</p> : <section className="profile-public-page"><header className="public-profile-header"><div className="public-profile-avatar">{profile.avatarUrl ? <img src={imageUrl(profile.avatarUrl)} alt={'Аватар ' + (profile.nickname || profile.username)} /> : <b>{avatarInitials(profile.nickname || profile.username)}</b>}</div><div className="public-profile-title"><span className="eyebrow">Профіль користувача</span><h1>{profile.nickname || profile.username}</h1><ShareButton type="profile" id={profile.username} /><p>@{profile.username} · ⌖ {profile.location || 'Місце не вказано'}</p><small>На сайті з {date(profile.createdAt)} · Був онлайн: {seen}</small></div>{profile.phone && <a className="primary-button profile-call" href={'tel:' + profile.phone}>Зателефонувати</a>}{user?.id !== profile.id && <button type="button" className="outline-button" disabled={chatBusy} onClick={() => void startProfileChat()}>Написати повідомлення</button>}</header>{chatError && <p role="alert" className="form-error">{chatError}</p>}<div className="public-profile-stats"><div><b>{profile.sellerRating.average ?? '—'}/12</b><span>★ Продавець ({profile.sellerRating.count})</span></div><div><b>{profile.buyerRating.average ?? '—'}/12</b><span>★ Покупець ({profile.buyerRating.count})</span></div><div><b>{profile.statistics.listingsCount}</b><span>Оголошень</span></div><div><b>{profile.statistics.completedDealsCount}</b><span>Підтверджених угод</span></div><div><b>{profile.statistics.responseRate ?? '—'}{profile.statistics.responseRate !== null ? '%' : ''}</b><span>Відповідей</span></div></div>{user && user.id !== profile.id && <ParticipantActions id={profile.id} http={request} notify={message => window.alert(message)} />}<section className="public-profile-bio"><h2>Про себе</h2><p>{profile.bio || 'Користувач ще не додав опис.'}</p></section><div className="public-profile-tabs" role="tablist" aria-label="Вміст профілю"><button role="tab" aria-selected={tab === 'products'} className={tab === 'products' ? 'active' : ''} onClick={() => setTab('products')}>Усі товари <small>{products.length}</small></button><button role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>Запити на покупку <small>{buyRequests.length}</small></button><button role="tab" aria-selected={tab === 'reviews'} className={tab === 'reviews' ? 'active' : ''} onClick={() => setTab('reviews')}>Відгуки <small>{reviews.length}</small></button></div><div className="public-profile-content">{tab === 'products' && (products.length ? <div className="product-grid">{products.map(product => <Card key={product.id} product={product} onOpen={() => window.location.assign('/products/' + encodeURIComponent(product.id))} favorite={favoriteKeys.has(favoriteKey('product', product.id))} onFavorite={user ? () => void onFavorite('product', product.id) : undefined} />)}</div> : <Empty text="Активних товарів поки немає" />)}{tab === 'requests' && (buyRequests.length ? <div className="request-list">{buyRequests.map(item => <BuyRequestCard key={item.id} item={item} onOpen={() => window.location.assign('/buy-requests/' + encodeURIComponent(item.id))} favorite={favoriteKeys.has(favoriteKey('buy_request', item.id))} onFavorite={user ? onFavorite : undefined} />)}</div> : <Empty text="Активних запитів поки немає" />)}{tab === 'reviews' && (reviews.length ? <div className="profile-review-list">{reviews.map(review => <article id={`review-${review.id}`} key={review.id} className="profile-review"><div><b>★ {review.rating}/12</b><small>{review.reviewerUsername} · {date(review.createdAt)}</small></div><p>{review.body || 'Без коментаря'}</p><ShareButton type="review" id={profile.username} reviewId={review.id} /></article>)}</div> : <Empty text="Відгуків поки немає" />)}</div></section>}</PublicPage>
+    return <PublicPage user={user} onAccount={onAccount} onCreate={onCreate} favoriteKeys={favoriteKeys} onFavorite={onFavorite}>{profile && <ContextAdminTools resource="users" id={profile.id} signedIn={Boolean(user)} />}{error ? <p className="form-error">{error}</p> : !profile ? <p>Завантажуємо профіль…</p> : <section className="profile-public-page"><header className="public-profile-header"><div className="public-profile-avatar">{profile.avatarUrl ? <img src={imageUrl(profile.avatarUrl)} alt={'Аватар ' + (profile.nickname || profile.username)} /> : <b>{avatarInitials(profile.nickname || profile.username)}</b>}</div><div className="public-profile-title"><span className="eyebrow">Профіль користувача</span><h1>{profile.nickname || profile.username}</h1><ShareButton type="profile" id={profile.username} /><p>@{profile.username} · ⌖ {profile.location || 'Місце не вказано'}</p><small>На сайті з {date(profile.createdAt)} · Був онлайн: {seen}</small></div>{profile.phone && <a className="primary-button profile-call" href={'tel:' + profile.phone}>Зателефонувати</a>}{user?.id !== profile.id && <button type="button" className="outline-button" disabled={chatBusy} onClick={() => void startProfileChat()}>Написати повідомлення</button>}</header>{chatError && <p role="alert" className="form-error">{chatError}</p>}<div className="public-profile-stats"><div><b>{profile.sellerRating.average ?? '—'}/12</b><span>★ Продавець ({profile.sellerRating.count})</span></div><div><b>{profile.buyerRating.average ?? '—'}/12</b><span>★ Покупець ({profile.buyerRating.count})</span></div><div><b>{profile.statistics.listingsCount}</b><span>Оголошень</span></div><div><b>{profile.statistics.completedDealsCount}</b><span>Підтверджених угод</span></div><div><b>{profile.statistics.responseRate ?? '—'}{profile.statistics.responseRate !== null ? '%' : ''}</b><span>Відповідей</span></div></div>{user && user.id !== profile.id && <ParticipantActions id={profile.id} http={request} notify={message => window.alert(message)} />}<section className="public-profile-bio"><h2>Про себе</h2><p>{profile.bio || 'Користувач ще не додав опис.'}</p></section><div className="public-profile-tabs" role="tablist" aria-label="Вміст профілю"><button role="tab" aria-selected={tab === 'products'} className={tab === 'products' ? 'active' : ''} onClick={() => setTab('products')}>Усі товари <small>{allProductCount}</small></button><button role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>Запити на покупку <small>{allRequestCount}</small></button><button role="tab" aria-selected={tab === 'reviews'} className={tab === 'reviews' ? 'active' : ''} onClick={() => setTab('reviews')}>Відгуки <small>{reviews.length}</small></button></div><div className="public-profile-content">{tab !== 'reviews' && <div className="profile-list-filters"><label>Пошук за назвою<input value={profileQuery} onChange={event => setProfileQuery(event.target.value)} /></label><details><summary>Фільтри</summary><label>Категорія та підкатегорія<select value={profileCategory} onChange={event => setProfileCategory(event.target.value)}><option value="">Усі категорії</option>{categories.map(category => <option key={category.id} value={category.id}>{categoryTrail(categories, category.id).map(part => part.name).join(' → ')}</option>)}</select></label><><label>Місце<input value={profilePlace} onChange={event => setProfilePlace(event.target.value)} placeholder="Населений пункт" /></label><label>Отримання<select value={profileDelivery} onChange={event => setProfileDelivery(event.target.value)}><option value="">Усі способи</option><option value="SELF_PICKUP">Самовивіз</option><option value="SELLER_DELIVERY">Доставка продавцем</option><option value="POSTAL_DELIVERY">Поштова доставка</option><option value="FLEXIBLE">За домовленістю</option></select></label><><label>Ціна від (у валюті оголошення)<input type="number" min="0" value={profileMin} onChange={event => setProfileMin(event.target.value)} /></label><label>Ціна до (у валюті оголошення)<input type="number" min="0" value={profileMax} onChange={event => setProfileMax(event.target.value)} /></label></></><button type="button" onClick={() => { setProfileQuery(''); setProfileCategory(''); setProfilePlace(''); setProfileDelivery(''); setProfileMin(''); setProfileMax('') }}>Скинути фільтри</button></details><p>{listLoading ? 'Завантажуємо…' : `Знайдено: ${tab === 'products' ? profileTotal : requestTotal}`}</p>{listError && <p role="alert" className="form-error">{listError}</p>}</div>}{tab === 'products' && !listLoading && !listError && (products.length ? <div className="product-grid">{products.map(product => <Card key={product.id} product={product} onOpen={() => window.location.assign('/products/' + encodeURIComponent(product.id))} favorite={favoriteKeys.has(favoriteKey('product', product.id))} onFavorite={user ? () => void onFavorite('product', product.id) : undefined} />)}</div> : <Empty text={profileQuery || profileCategory || profilePlace || profileDelivery || profileMin || profileMax ? 'За вибраними фільтрами товарів не знайдено' : 'Активних товарів поки немає'} />)}{tab === 'requests' && !listLoading && !listError && (buyRequests.length ? <div className="request-list">{buyRequests.map(item => <BuyRequestCard key={item.id} item={item} onOpen={() => window.location.assign('/buy-requests/' + encodeURIComponent(item.id))} favorite={favoriteKeys.has(favoriteKey('buy_request', item.id))} onFavorite={user ? onFavorite : undefined} />)}</div> : <Empty text={profileQuery || profileCategory || profilePlace || profileDelivery || profileMin || profileMax ? 'За вибраними фільтрами запитів не знайдено' : 'Активних запитів поки немає'} />)}{tab !== 'reviews' && !listLoading && !listError && profilePages > 1 && <div className="pagination"><button disabled={profilePage <= 1} onClick={() => setProfilePage(profilePage - 1)}>←</button><span>{profilePage} / {profilePages}</span><button disabled={profilePage >= profilePages} onClick={() => setProfilePage(profilePage + 1)}>→</button></div>}{tab === 'reviews' && (reviews.length ? <div className="profile-review-list">{reviews.map(review => <article id={`review-${review.id}`} key={review.id} className="profile-review"><div><b>★ {review.rating}/12</b><small>{review.reviewerUsername} · {date(review.createdAt)}</small></div><p>{review.body || 'Без коментаря'}</p><ShareButton type="review" id={profile.username} reviewId={review.id} /></article>)}</div> : <Empty text="Відгуків поки немає" />)}</div></section>}</PublicPage>
 }
 
 const loadCategoryCatalog = async (signal: AbortSignal): Promise<Category[]> => (await request('/api/categories', { signal })).categories
@@ -1122,7 +1167,7 @@ function AppContent() {
     const detailShell = (content: any) => !user ? <div className="public-mobile-shell">{content}{guestNavigation}</div> : <MessagesContext.Provider value={messagesState}><div className="app-shell"><Sidebar user={user} profileAvatar={profileAvatar} view={view} go={go} logout={logout} messageUnreadCount={messageUnreadCount} unreadCount={unreadNotifications} onNotificationScope={openNotificationScope} /><main className="main-area"><MobileHeader go={go} profileAvatar={profileAvatar} unread={unreadNotifications} />{content}</main><MobileNavigation view={view} go={go} messageUnreadCount={messageUnreadCount} /></div></MessagesContext.Provider>
     if (productRoute) return detailShell(<ProductPage id={decodeURIComponent(productRoute[1])} user={user} onAccount={returnPath => beginAuth(returnPath)} onCreate={() => beginAuth(undefined, true)} onChat={(product) => startListingChat('products', product)} onEdit={openProductEdit} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} />)
     if (buyRequestRoute) return detailShell(authReady ? <BuyRequestPage id={decodeURIComponent(buyRequestRoute[1])} user={user} mine={mine} notify={notify} onAccount={returnPath => beginAuth(returnPath)} onCreate={() => beginAuth(undefined, true)} onChat={(item) => startListingChat('buy-requests', item)} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} /> : <div className="loading" role="status">Завантажуємо запит…</div>)
-    if (profileRoute) return detailShell(<PublicProfilePage username={decodeURIComponent(profileRoute[1])} user={user} onAccount={() => beginAuth()} onCreate={() => beginAuth('/my/products/new', true)} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} />)
+    if (profileRoute) return detailShell(<PublicProfilePage username={decodeURIComponent(profileRoute[1])} user={user} categories={categories} onAccount={() => beginAuth()} onCreate={() => beginAuth('/my/products/new', true)} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} />)
     const protectedView = viewForPath(path)
     if (!user && authReady && protectedView && !['find', 'products', 'map'].includes(protectedView)) return <div className="public-mobile-shell"><main className="public-detail-page"><nav className="breadcrumbs" aria-label="Навігаційний шлях"><a href="/discover">Головна</a><span><i>›</i><b aria-current="page">Потрібен вхід</b></span></nav><section className="empty-state" role="alert"><span>♙</span><h1>Увійдіть, щоб відкрити цю сторінку</h1><p>Після входу ви повернетеся до вибраного розділу.</p><button className="primary-button" onClick={() => beginAuth()}>Увійти або зареєструватися</button></section></main>{guestNavigation}</div>
     if (!user) {

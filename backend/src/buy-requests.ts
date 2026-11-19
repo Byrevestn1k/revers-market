@@ -340,6 +340,20 @@ export const listBuyRequests = async (query: Record<string, unknown>, user?: Aut
     if (user && query.mine !== 'true' && query.excludeMine === 'true') conditions.push(`r.buyer_id <> $${params.push(user.id)}`)
     if (typeof query.buyerUsername === 'string' && query.buyerUsername.trim()) { params.push(query.buyerUsername.trim().toLowerCase()); conditions.push(`u.username_normalized = $${params.length}`) }
     if (typeof query.categoryId === 'string' && uuid(query.categoryId)) conditions.push(categoryFilterSql('r.category_id', params.push(query.categoryId)))
+    for (const field of ['minPrice', 'maxPrice'] as const) {
+        if (query[field] === undefined || query[field] === '') continue
+        const value = Number(query[field])
+        if (!Number.isFinite(value) || value < 0) return invalid([field])
+        const index = params.push(value)
+        conditions.push('(r.min_unit_price IS NOT NULL OR r.max_unit_price IS NOT NULL)')
+        conditions.push(field === 'minPrice' ? `(r.max_unit_price IS NULL OR r.max_unit_price >= $${index})` : `(r.min_unit_price IS NULL OR r.min_unit_price <= $${index})`)
+    }
+    if (typeof query.geoZone === 'string' && query.geoZone.trim()) conditions.push(`public_point.geo_area ILIKE $${params.push(query.geoZone.trim())}`)
+    if (query.deliveryMethod !== undefined && query.deliveryMethod !== '') {
+        if (typeof query.deliveryMethod !== 'string' || !['SELF_PICKUP', 'SELLER_DELIVERY', 'POSTAL_DELIVERY', 'FLEXIBLE'].includes(query.deliveryMethod)) return invalid(['deliveryMethod'])
+        const index = params.push(query.deliveryMethod)
+        conditions.push(`(r.delivery_options @> jsonb_build_array(jsonb_build_object('method', $${index}::text)) OR (r.delivery_options IS NULL AND r.receipt_method = $${index}::text))`)
+    }
     if (typeof query.countryCode === 'string' && query.countryCode.trim()) conditions.push(`public_point.settlement_code IS NOT NULL AND $${params.push(query.countryCode.trim().toUpperCase())} = 'UA'`)
     if (typeof query.settlementCode === 'string' && query.settlementCode.trim()) {
         const settlement = getSettlement(query.settlementCode)
@@ -363,7 +377,7 @@ export const listBuyRequests = async (query: Record<string, unknown>, user?: Aut
     const countParams = [...params]
     const order = search ? `${search.rank} DESC, r.created_at DESC, r.id DESC` : mine ? 'r.updated_at DESC, r.id DESC' : 'r.created_at DESC, r.id DESC'
     const result = await pool.query(`${requestSelect} WHERE ${where} ORDER BY ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, limit, (page - 1) * limit])
-    const total = result.rows.length ? Number(result.rows[0].total_count) : page === 1 ? 0 : Number((await pool.query<{ count: string }>(`SELECT count(*) FROM buy_requests r JOIN users u ON u.id = r.buyer_id JOIN categories c ON c.id = r.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id WHERE ${where}`, countParams)).rows[0].count)
+    const total = result.rows.length ? Number(result.rows[0].total_count) : page === 1 ? 0 : Number((await pool.query<{ count: string }>(`SELECT count(*) FROM buy_requests r JOIN users u ON u.id = r.buyer_id JOIN categories c ON c.id = r.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id ${requestPublicLocationSql} WHERE ${where}`, countParams)).rows[0].count)
     return { status: 200, body: { buyRequests: result.rows.map((row) => requestDto(row, user?.id === row.buyer_id)), pagination: { page, limit, total, pages: Math.ceil(total / limit) } } }
 }
 
