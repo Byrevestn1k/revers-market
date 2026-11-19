@@ -716,18 +716,20 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
         if (busy || locationBusy) return
         setErrors({}); setError('')
         if (!categoryId) { setErrors({ categoryId: listingErrorMessages.categoryId }); return }
-        if (!location.city.trim()) { setErrors({ location: 'Оберіть населений пункт.' }); return }
+        const geography = addressFields(location)
+        const city = location.city.trim() || location.publicSettlement?.name || ''
         const savingDraft = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft'
-        if ((!product && !savingDraft || location.publicLocationConfirmed) && (!location.publicLocationConfirmed || !validCoordinates(location.coordinates) || !location.publicSettlement)) { setErrors({ location: 'Оберіть і підтвердьте публічне місце.' }); return }
+        const publishing = (!product && !savingDraft) || (product?.status === 'draft' && status === 'active')
+        if ((publishing || location.publicLocationConfirmed) && !geography.publicLocation) { setErrors({ location: location.publicSettlement ? 'Оберіть і підтвердьте публічне місце.' : 'Оберіть населений пункт публічного орієнтира.' }); return }
+        if (!product && !city) { setErrors({ location: 'Оберіть населений пункт.' }); return }
         if (!product && !deliveryOptions.length) { setErrors({ deliveryOptions: 'Оберіть хоча б один спосіб отримання.' }); return }
         const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>
         const next = {
             categoryId, title: title.trim(), description: data.description, attributes, quantity: Number(data.quantity), unit: data.unit,
-            price: Number(data.price), currency: data.currency, deliveryMode: deliveryOptions[0] ? { SELF_PICKUP: 'pickup', SELLER_DELIVERY: 'seller_delivery', POSTAL_DELIVERY: 'carrier', FLEXIBLE: 'flexible' }[deliveryOptions[0].method] : product?.deliveryMode ?? 'pickup', deliveryOptions: deliveryOptions.length ? deliveryOptions : undefined, geoZone: location.city.trim(),
-            ...addressFields(location), status: product ? status : ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'active',
+            price: Number(data.price), currency: data.currency, deliveryMode: deliveryOptions[0] ? { SELF_PICKUP: 'pickup', SELLER_DELIVERY: 'seller_delivery', POSTAL_DELIVERY: 'carrier', FLEXIBLE: 'flexible' }[deliveryOptions[0].method] : product?.deliveryMode ?? 'pickup', deliveryOptions: deliveryOptions.length ? deliveryOptions : undefined, geoZone: city,
+            ...geography, status: product ? status : savingDraft ? 'draft' : 'active',
             ...((photoChanged || !product) ? { photos: photos.filter(Boolean).map((photo) => ({ ...(photo.startsWith('data:') ? { dataUrl: photo } : { url: photo }), alt: title.trim() })) } : {}),
         }
-        const { latitude: _latitude, longitude: _longitude, mapLocationMode: _mode, ...publicFields } = addressFields(location)
         const locationChanged = !product || JSON.stringify(next.publicLocation) !== JSON.stringify(product.coordinates && product.settlement ? { ...product.coordinates, settlementCode: product.settlement.code } : null)
         const payload = !product ? next : {
             ...(next.categoryId !== product.category.id ? { categoryId: next.categoryId } : {}),
@@ -740,7 +742,7 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
             ...(next.currency !== product.price.currency ? { currency: next.currency } : {}),
             ...(next.deliveryMode !== product.deliveryMode ? { deliveryMode: next.deliveryMode } : {}),
             ...(deliveryOptions.length && JSON.stringify(deliveryOptions) !== JSON.stringify(product.deliveryOptions) ? { deliveryOptions } : {}),
-            ...(locationChanged ? { publicLocation: publicFields.publicLocation } : {}),
+            ...(locationChanged ? { publicLocation: geography.publicLocation } : {}),
             ...(next.status !== product.status ? { status: next.status } : {}),
             ...(photoChanged ? { photos: next.photos } : {}),
         }
@@ -789,16 +791,16 @@ function BuyRequestForm({ categories, onSaved, onCancel }: { categories: Categor
         if (busy || locationBusy) return
         setError(''); setErrors({})
         if (!categoryId) { setErrors({ categoryId: listingErrorMessages.categoryId }); return }
-        if (!location.city.trim()) { setErrors({ location: 'Оберіть населений пункт.' }); return }
-        if (!location.publicLocationConfirmed || !validCoordinates(location.coordinates) || !location.publicSettlement) { setErrors({ location: 'Оберіть і підтвердьте публічне місце.' }); return }
+        const geography = addressFields(location)
+        if (!location.publicSettlement) { setErrors({ location: 'Оберіть населений пункт публічного орієнтира.' }); return }
+        if (!geography.publicLocation) { setErrors({ location: 'Оберіть і підтвердьте публічне місце.' }); return }
         if (!deliveryOptions.length) { setErrors({ deliveryOptions: 'Оберіть хоча б один спосіб отримання.' }); return }
-        if (location.publicLocationConfirmed && !location.publicSettlement) { setErrors({ location: 'Оберіть населений пункт публічного орієнтира.' }); return }
         const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>
         if (data.minPrice !== '' && data.maxPrice !== '' && Number(data.minPrice) > Number(data.maxPrice)) { setErrors({ priceRange: listingErrorMessages.priceRange }); return }
         const payload = {
             categoryId, title: title.trim(), description: data.description || '', attributes, quantity: Number(data.quantity), unit: data.unit,
             currency: data.currency, minPrice: data.minPrice === '' ? null : Number(data.minPrice), maxPrice: data.maxPrice === '' ? null : Number(data.maxPrice),
-            receiptMethod: deliveryOptions.find(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY')?.method ?? null, deliveryOptions, countryCode: data.countryCode, geoArea: location.city.trim(), ...addressFields(location),
+            receiptMethod: deliveryOptions.find(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY')?.method ?? null, deliveryOptions, countryCode: data.countryCode, geoArea: location.city.trim() || location.publicSettlement.name, ...geography,
             deadline: data.deadline ? new Date(data.deadline + 'T23:59:59').toISOString() : null, fulfillmentMode,
             photos: photos.map(dataUrl => ({ dataUrl, alt: title.trim() })),
         }
@@ -1068,7 +1070,11 @@ function AppContent() {
     const go = (next: View) => { const destination = viewRoutes[next]; if (window.location.pathname !== destination && !navigate(destination)) return; setView(next); setEditing(undefined) }
     const openProductEdit = (product: Product) => { setEditing(product); navigate(productEditPath(product.id)) }
     const logout = async () => { if (!user || !sessionId) return; const wasDirty = hasUnsavedListing(); if (!confirmListingNavigation('/discover')) return; try { await disconnectPush(user.id, sessionId).catch(() => undefined); await request('/api/auth/logout', { method: 'POST', body: JSON.stringify({ expectedUserId: user.id, expectedSessionId: sessionId }) }); setUser(null); setSessionId(null); setView('find'); setAuthOpen(false); setPendingCreate(false); setMine([]); setProfileAvatar(null); navigate('/discover', true) } catch { if (wasDirty) restoreUnsavedListing(); notify('Не вдалося вийти. Перевірте з’єднання та спробуйте ще раз.') } }
-    const rememberLocation = (location?: AddressValue) => { if (validCoordinates(location?.coordinates)) setMapFocus({ name: location!.city, ...location!.coordinates!, settlement: location!.settlement }) }
+    const rememberLocation = (location?: AddressValue) => {
+        if (location?.publicSettlement && validCoordinates(location.coordinates)) {
+            setMapFocus({ name: location.publicSettlement.name, ...location.coordinates, settlement: location.publicSettlement })
+        }
+    }
     const saved = (location?: AddressValue) => { rememberLocation(location); setEditing(undefined); loadProducts(page); loadMine(); go('mine'); notify('Товар збережено'); window.dispatchEvent(new Event('pwa:offer-install')) }
     const requestSaved = (location?: AddressValue) => { rememberLocation(location); go('map'); notify('Запит опубліковано на мапі'); window.dispatchEvent(new Event('pwa:offer-install')) }
     const removeProduct = async (product: Product) => { if (!window.confirm(`Видалити товар «${product.title}»?`)) return; try { await request(`/api/products/${product.id}`, { method: 'DELETE' }); await loadProducts(page); await loadMine(); notify('Товар видалено') } catch (error) { notify((error as Error).message) } }
@@ -1439,7 +1445,7 @@ function RequestEditDialog({ item, notify, onClose, onDone }: { item: BuyRequest
     const [busy, setBusy] = useState(false), [locationBusy, setLocationBusy] = useState(false), [error, setError] = useState(''), [errors, setErrors] = useState<Record<string, string>>({})
     const termsLocked = (item.offerCount ?? 0) > 0 || item.selectedQuantity > 0 || item.completedQuantity > 0
     const submit = async (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault(); if (busy || locationBusy || !title.trim() || !location.city.trim()) return
+        event.preventDefault(); if (busy || locationBusy || !title.trim()) return
         if (location.publicLocationConfirmed && !location.publicSettlement) { setErrors({ location: 'Оберіть населений пункт публічного орієнтира.' }); return }
         const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>
         if (data.minPrice !== '' && data.maxPrice !== '' && Number(data.minPrice) > Number(data.maxPrice)) { setErrors({ priceRange: listingErrorMessages.priceRange }); return }
