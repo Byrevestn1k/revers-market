@@ -3,13 +3,14 @@ import type { HomeCity } from './search-location-model'
 import SettlementPicker from './SettlementPicker'
 import { resolveSettlement, type Settlement } from './settlement-model'
 
-export default function SettlementSearchInput({ value, onChange, onRegionChange }: { value: HomeCity | null; onChange: (value: HomeCity | null) => void; onRegionChange?: (region: string | null) => void }) {
+export default function SettlementSearchInput({ value, onChange, onRegionChange, onSelectStart }: { value: HomeCity | null; onChange: (value: HomeCity | null) => void; onRegionChange?: (region: string | null) => void; onSelectStart?: () => void }) {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [regionName, setRegionName] = useState('')
     const operation = useRef(0)
     useEffect(() => () => { operation.current++ }, [])
     const choose = async (item: Settlement | null) => {
+        onSelectStart?.()
         const current = ++operation.current
         setError('')
         if (!item) { setBusy(false); onChange(null); return }

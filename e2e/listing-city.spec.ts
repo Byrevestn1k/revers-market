@@ -79,11 +79,24 @@ test('publishes from the city chosen for the listing with or without a profile p
                 await expect(mode).toHaveValue('profile')
                 await expect(section.getByText('✓ Точку для мапи визначено')).toBeVisible()
             }
+            if (place === 'zdolbuniv') {
+                await page.route('**/api/profile/me', async route => {
+                    await new Promise(resolve => setTimeout(resolve, 2000))
+                    await route.continue()
+                })
+            }
             const [response] = await Promise.all([
                 page.waitForResponse(result => new URL(result.url()).pathname === path && result.request().method() === 'POST'),
                 submit.click(),
             ])
             expect(response.status(), await response.text()).toBe(201)
+            if (place === 'zdolbuniv') {
+                await expect(page).toHaveURL(/\/map$/)
+                await expect(page.getByRole('combobox', { name: 'Населений пункт' })).toHaveValue(/Здолбунів/)
+                await page.waitForTimeout(2200)
+                await expect(page.getByRole('combobox', { name: 'Населений пункт' })).toHaveValue(/Здолбунів/)
+                await page.unroute('**/api/profile/me')
+            }
             const sent = response.request().postDataJSON()
             const code = place === 'zdolbuniv' ? zdolbuniv : rivne
             expect(sent.publicLocation.settlementCode).toBe(code)
@@ -101,6 +114,19 @@ test('publishes from the city chosen for the listing with or without a profile p
         const updated = await context.request.patch('/api/profile/me', { data: { location: 'Рівне', settlementCode: rivne, mapLocation: { mode: 'pin', ...base, consent: true } } })
         expect(updated.status(), await updated.text()).toBe(200)
         const withBase = await profile()
+        await page.goto('/map')
+        const searchCity = page.getByRole('combobox', { name: 'Населений пункт' })
+        await expect(searchCity).toHaveValue(/Рівне/, { timeout: 30000 })
+        await page.route('**/api/profile/me', async route => {
+            await new Promise(resolve => setTimeout(resolve, 3000))
+            await route.continue()
+        })
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await searchCity.fill('Здолбунів')
+        await page.getByRole('option', { name: /^місто, Здолбунів,/ }).first().click()
+        await page.waitForTimeout(3500)
+        await expect(searchCity).toHaveValue(/Здолбунів/)
+        await page.unroute('**/api/profile/me')
         await create('product', 'base')
         await create('buyRequest', 'base')
         await create('product', 'zdolbuniv')

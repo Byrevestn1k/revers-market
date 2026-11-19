@@ -54,9 +54,10 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
     useEffect(() => {
         const version = ++operation.current
         const fallback = initialCity ?? savedSearchCity()
-        setCity(fallback); setAddress({ address: '', city: fallback?.name ?? '', coordinates: null }); setSuggestion(null)
+        setCity(fallback); setAddress({ address: '', city: fallback?.name ?? '', settlement: initialCity?.settlement, coordinates: initialCity ? { latitude: initialCity.latitude, longitude: initialCity.longitude } : null }); setSuggestion(null)
         setBusy(true); setMessage('')
         if (!ready) return () => { operation.current++ }
+        if (initialCity) { setBusy(false); return () => { operation.current++ } }
         const current = () => version === operation.current
         const load = async () => {
             if (userId) {
@@ -91,6 +92,7 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
         operation.current++; setBusy(false); setSuggestion(null); setCity(next); remember(next)
         setAddress({ address: '', city: next?.name ?? '', settlement: next?.settlement, coordinates: null }); setMessage(next ? 'Населений пункт змінено лише для пошуку. Оберіть адресу для пошуку поруч.' : 'Населений пункт не обрано — пошук відбуватиметься по всій Україні.')
     }
+    const cancelPendingLocation = () => { operation.current++; setBusy(false) }
     const changeAddress = async (next: AddressValue) => {
         const version = ++operation.current
         setBusy(true); setSuggestion(null); setAddress(next)
@@ -128,7 +130,7 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
             setBusy(false); setMessage(item ? 'Будиночок встановлено за вашим поточним місцем.' : 'Точку визначено. Перевірте місто пошуку: адресу визначити не вдалося.')
         }, () => { if (version === operation.current) { setBusy(false); setMessage('Не вдалося визначити місце. Оберіть адресу вручну.') } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 })
     }
-    return { city, address, busy: busy || addressBusy, message, suggestion, chooseCity, changeAddress, choosePoint, locate, setAddressBusy: addressBusyChanged, dismissSuggestion: () => setSuggestion(null) }
+    return { city, address, busy: busy || addressBusy, message, suggestion, chooseCity, cancelPendingLocation, changeAddress, choosePoint, locate, setAddressBusy: addressBusyChanged, dismissSuggestion: () => setSuggestion(null) }
 }
 
 export default function SearchLocationControls({ location, nearbyRadius, setNearbyRadius, onNearby, nearbyDisabled, nearbyTitle, hideCity = false, pickingPoint = false, onPickPoint }: { location: ReturnType<typeof useSearchLocation>; nearbyRadius: number; setNearbyRadius: (value: number) => void; onNearby: () => void; nearbyDisabled: boolean; nearbyTitle: string; hideCity?: boolean; pickingPoint?: boolean; onPickPoint?: () => void }) {
@@ -146,7 +148,7 @@ export default function SearchLocationControls({ location, nearbyRadius, setNear
     return <div className={'map-location-group ' + (hideCity ? 'hide-city' : '')}>
         <div className="map-city-controls">
             <label className="map-search-radius map-nearby-radius"><span>Радіус: <b>{nearbyRadius} км</b></span><input type="range" min="1" max="20" step="1" value={nearbyRadius} onChange={(event) => setNearbyRadius(Number(event.target.value))} /></label>
-            {!hideCity && <SettlementSearchInput value={city} onChange={location.chooseCity} />}
+            {!hideCity && <SettlementSearchInput value={city} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} />}
             <div className="map-search-address"><span>Адреса пошуку</span><AddressInput value={address} onChange={location.changeAddress} onBusyChange={location.setAddressBusy} name="searchAddress" openRequest={addressRequest} /></div>
             <button type="button" className="outline-button" onClick={location.locate} disabled={busy}>{busy ? 'Визначаємо…' : '⌖ Моє місце'}</button>
             {onPickPoint && <button type="button" className="outline-button" onClick={onPickPoint} disabled={busy} aria-pressed={pickingPoint}>{pickingPoint ? 'Скасувати вибір точки' : 'Поставити точку на мапі'}</button>}

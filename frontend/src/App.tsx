@@ -607,7 +607,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 <form className="map-search-row" role="search" onSubmit={(event) => { event.preventDefault(); runSearch('city') }}>
                     <label className="map-search-main"><span>{searchIn === 'owner' ? 'Продавець або покупець' : searchCity ? 'Пошук товару в місті' : 'Пошук товару по Україні'}</span><input type="search" value={mapQuery} maxLength={160} onChange={(event) => { setMapQuery(event.target.value); setSelection(null) }} placeholder={searchIn === 'owner' ? 'Ім’я або логін' : 'Наприклад, велосипед Trek'} /></label>
                     <CategoryPicker categories={categories} value={categoryId} onChange={chooseCategory} allowAll className="map-search-category" label="Категорія" />
-                    <SettlementSearchInput value={searchCity} onChange={location.chooseCity} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />
+                    <SettlementSearchInput value={searchCity} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />
                     {searchCity && <label className="map-search-radius"><span>За межі міста: <b>{radius} км</b><input type="number" min="1" max="100" value={radius} aria-label="Кілометри за межі міста" onChange={(event) => { const value = Math.max(1, Math.min(100, Number(event.target.value) || 1)); setRadius(value); setSearchScope('city'); setSelection(null) }} /></span><input type="range" min="1" max="100" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSearchScope('city'); setSelection(null) }} /></label>}
                     <button type="submit" className="primary-button" disabled={location.busy}>Знайти</button>
                 </form>
@@ -697,7 +697,7 @@ function useListingCategory(initialCategory: string, initialAttributes: Record<s
     return { categoryId, attributes, setAttributes, changeCategory }
 }
 
-function ProductEditor({ categories, product, onSaved, onCancel }: { categories: Category[]; product?: Product; onSaved: (location?: AddressValue) => void; onCancel: () => void }) {
+function ProductEditor({ categories, product, onSaved, onCancel }: { categories: Category[]; product?: Product; onSaved: (location?: AddressValue, published?: boolean) => void; onCancel: () => void }) {
     const [duplicateNotice, setDuplicateNotice] = useState<{ message: string; existing: { id: string }[] } | null>(null)
     const [title, setTitle] = useState(product?.title ?? '')
     const { categoryId, attributes, setAttributes, changeCategory } = useListingCategory(product?.category.id ?? '', product?.attributes ?? {})
@@ -748,7 +748,7 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
         }
         if (product && !Object.keys(payload).length) { setError('Змін немає.'); return }
         setBusy(true)
-        try { const result = await request(product ? '/api/products/' + product.id : '/api/products', { method: product ? 'PATCH' : 'POST', body: JSON.stringify(payload) }); clearUnsavedListing(); if (result.duplicate) setDuplicateNotice(result.duplicate); else onSaved(location) }
+        try { const result = await request(product ? '/api/products/' + product.id : '/api/products', { method: product ? 'PATCH' : 'POST', body: JSON.stringify(payload) }); clearUnsavedListing(); if (result.duplicate) setDuplicateNotice(result.duplicate); else onSaved(location, !product && !savingDraft) }
         catch (caught) { setError((caught as Error).message); setErrors(listingErrors(caught as ApiError)) }
         finally { setBusy(false) }
     }
@@ -1075,7 +1075,7 @@ function AppContent() {
             setMapFocus({ name: location.publicSettlement.name, ...location.coordinates, settlement: location.publicSettlement })
         }
     }
-    const saved = (location?: AddressValue) => { rememberLocation(location); setEditing(undefined); loadProducts(page); loadMine(); go('mine'); notify('Товар збережено'); window.dispatchEvent(new Event('pwa:offer-install')) }
+    const saved = (location?: AddressValue, published = false) => { rememberLocation(location); setEditing(undefined); loadProducts(page); loadMine(); go(published ? 'map' : 'mine'); notify('Товар збережено'); window.dispatchEvent(new Event('pwa:offer-install')) }
     const requestSaved = (location?: AddressValue) => { rememberLocation(location); go('map'); notify('Запит опубліковано на мапі'); window.dispatchEvent(new Event('pwa:offer-install')) }
     const removeProduct = async (product: Product) => { if (!window.confirm(`Видалити товар «${product.title}»?`)) return; try { await request(`/api/products/${product.id}`, { method: 'DELETE' }); await loadProducts(page); await loadMine(); notify('Товар видалено') } catch (error) { notify((error as Error).message) } }
     const startListingChat = async (kind: 'products' | 'buy-requests', item: { id: string }) => { try { const result = await request(`/api/${kind}/${item.id}/conversation`, { method: 'POST', body: '{}' }); navigate(conversationPath(result.conversation.id)) } catch (error) { notify((error as Error).message) } }
