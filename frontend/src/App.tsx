@@ -226,6 +226,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [viewport, setViewport] = useState<MapViewport | null>(null)
     const [expanded, setExpanded] = useState(false)
     const [selection, updateSelection] = useState<MapSelection | null>(null)
+    const [expandedPoint, setExpandedPoint] = useState<string | null>(null)
     const [groupOwner, setGroupOwner] = useState('')
     const [groupCategory, setGroupCategory] = useState('')
     const [groupQuery, setGroupQuery] = useState('')
@@ -238,7 +239,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
-    const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) setActiveMarkerKey(null) }
+    const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
     const updateSummaryArrows = () => {
         const panel = summaryElement.current
         if (panel) setSummaryArrows({ up: panel.scrollTop > 2, down: panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2 })
@@ -531,7 +532,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         layer.clearLayers(); markerElements.current.clear()
         const points = visibleGeoGroups.length ? [] : selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
         const nodes = buildMapNodes(points, (item) => map.latLngToContainerPoint([item.latitude, item.longitude]), {
-            zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds,
+            zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds, expandedPoint,
             reservedPoints: homeLocation ? [map.latLngToContainerPoint([homeLocation.latitude, homeLocation.longitude])] : [],
         })
         for (const group of visibleGeoGroups) {
@@ -609,14 +610,14 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
                         else map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(currentZoom + 2, 19))
-                    }
+                    } else setExpandedPoint(`${node.items[0].latitude}:${node.items[0].longitude}`)
                 }
             })
             marker.addTo(layer)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
         if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+    }, [displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)

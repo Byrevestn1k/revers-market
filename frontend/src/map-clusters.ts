@@ -34,6 +34,7 @@ type DetailOptions = {
     // A selected seller/group opens one page of individual listings on the map.
     selectedIds?: ReadonlySet<string>
     reservedPoints?: Pixel[]
+    expandedPoint?: string | null
 }
 
 export function avatarInitials(owner?: SellerProductPoint['owner']) {
@@ -52,13 +53,29 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
         const preview = type === 'cluster' ? 'count' : type === 'seller' ? 'avatar' : (first.kind === 'product' && first.photoUrl ? 'photo' : 'category')
         return { id: `${type}:${first.kind}:${first.id}`, type, preview, items, latitude: first.latitude, longitude: first.longitude, anchor, ...anchor, size: preview === 'category' ? 40 : 44, displaced: false }
     }
+    const addAtPoint = (items: SellerProductPoint[]) => {
+        const first = items[0]
+        const atExpandedPoint = options.expandedPoint === `${first.latitude}:${first.longitude}` && items.every(item => item.latitude === first.latitude && item.longitude === first.longitude)
+        const owners = new Map<string, SellerProductPoint[]>()
+        if (atExpandedPoint) for (const item of items) {
+            const key = `${item.kind}:${item.owner?.id ?? item.id}`
+            owners.set(key, [...(owners.get(key) ?? []), item])
+        }
+        if (owners.size > 1) {
+            for (const group of owners.values()) candidates.push(makeNode(group, group.length > 1 ? 'seller' : group[0].kind === 'product' ? 'product' : 'request'))
+            return true
+        }
+        return false
+    }
     // At a wide zoom, cluster every point together first. This includes dense
     // locations, which must also split from their neighbours as the map zooms.
     if (stage === 'count' && options.mode !== 'products') {
         const ordered = [...points].sort((a, b) => a.id.localeCompare(b.id))
-        for (const group of clusterMapProducts(ordered, options.zoom, project, 'count')) {
+        const expanded = ordered.filter(item => `${item.latitude}:${item.longitude}` === options.expandedPoint)
+        const clustered = expanded.length && addAtPoint(expanded) ? ordered.filter(item => `${item.latitude}:${item.longitude}` !== options.expandedPoint) : ordered
+        for (const group of clusterMapProducts(clustered, options.zoom, project, 'count')) {
             const item = group.products[0]
-            candidates.push(makeNode(group.products, group.products.length > 1 ? 'cluster' : item.kind === 'product' ? 'product' : 'request'))
+            if (!addAtPoint(group.products)) candidates.push(makeNode(group.products, group.products.length > 1 ? 'cluster' : item.kind === 'product' ? 'product' : 'request'))
         }
     }
     // Keep all listings at the same public point together, including the
@@ -71,6 +88,7 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
     }
     const unique: SellerProductPoint[] = []
     for (const group of samePoint.values()) {
+        if (addAtPoint(group)) continue
         const oneOwner = group.every(item => item.kind === group[0].kind && item.owner?.id && item.owner.id === group[0].owner?.id)
         if (group.length > 1 && (!oneOwner || (group.length > 12 && options.mode !== 'products'))) candidates.push(makeNode(group, oneOwner ? 'seller' : 'cluster'))
         else unique.push(...group)
@@ -93,7 +111,8 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
             else candidates.push(makeNode(remaining, 'seller'))
         }
     }
-    candidates.sort((a, b) => Number(selected.has(b.items[0].id)) - Number(selected.has(a.items[0].id)) || a.id.localeCompare(b.id))
+    const isExpanded = (node: MapNode) => Boolean(options.expandedPoint && node.items.every(item => `${item.latitude}:${item.longitude}` === options.expandedPoint))
+    candidates.sort((a, b) => Number(isExpanded(b)) - Number(isExpanded(a)) || Number(selected.has(b.items[0].id)) - Number(selected.has(a.items[0].id)) || a.id.localeCompare(b.id))
     // Photos depend on local crowding, not on whether this is a desktop or phone.
     const placed: MapNode[] = []
     const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(Math.max(min, max), value))
@@ -117,9 +136,10 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
             placed.push(node)
         } else {
             // Dense streets retain an explicit numbered stack. No arbitrary product/photo collage.
-            const available = placed.filter((other) => !other.items.some((item) => selected.has(item.id)))
+            const available = placed.filter((other) => !other.items.some((item) => selected.has(item.id)) && (isExpanded(node) || !isExpanded(other)))
             const sameKind = available.filter((other) => other.items.every((item) => item.kind === node.items[0].kind))
-            const nearby = (sameKind.length ? sameKind : available.length ? available : placed)
+            const fallback = placed.filter(other => isExpanded(node) || !isExpanded(other))
+            const nearby = (sameKind.length ? sameKind : available.length ? available : fallback)
                 .slice().sort((a, b) => Math.hypot(a.x - node.anchor.x, a.y - node.anchor.y) - Math.hypot(b.x - node.anchor.x, b.y - node.anchor.y))[0]
             if (nearby) { nearby.type = 'cluster'; nearby.preview = 'count'; nearby.items.push(...node.items) }
             else { Object.assign(node, { x: clamp(node.x, 24, options.width - 24), y: clamp(node.y, 24, options.height - 24) }); placed.push(node) }
