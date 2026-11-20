@@ -10,7 +10,7 @@ import type { DeliveryMethod, DeliveryOption } from './delivery-compatibility.js
 
 export type MapPoint = { latitude: number; longitude: number }
 export type MapViewport = { south: number; north: number; west: number; east: number }
-export type MapFilterState = { buyRequestIds?: string[]; nationwide?: boolean; includeOwnerListings?: boolean; exactDistance?: boolean; settlementCode?: string; geoSettlementCode?: string; region?: string; cityName?: string; cityBoundary?: CityBoundary; cityOutsideKm?: number; categoryId?: string; deliveryMethod?: DeliveryMethod; geoZone?: string; q?: string; searchIn?: 'title' | 'all' | 'owner'; viewport?: MapViewport; radiusKm: number; showProducts: boolean; showBuyRequests: boolean; mapCenter?: MapPoint }
+export type MapFilterState = { buyRequestIds?: string[]; nationwide?: boolean; includeOwnerListings?: boolean; exactDistance?: boolean; settlementCode?: string; geoSettlementCode?: string; region?: string; geoGroupId?: string; cityName?: string; cityBoundary?: CityBoundary; cityOutsideKm?: number; categoryId?: string; deliveryMethod?: DeliveryMethod; geoZone?: string; q?: string; searchIn?: 'title' | 'all' | 'owner'; viewport?: MapViewport; radiusKm: number; showProducts: boolean; showBuyRequests: boolean; mapCenter?: MapPoint }
 export type MapMarker = MapPoint & {
     id: string
     kind: 'product' | 'buyRequest'
@@ -43,6 +43,18 @@ export type MapGeoGroup = {
 }
 
 type GeoBucket = { settlement_code: string | null; latitude: string; longitude: string; south: string; north: string; west: string; east: string; count: string }
+
+function geoGroupKey(settlementCode: string | null, latitude: number, longitude: number, level: 'region' | 'district'): string {
+    const settlement = getSettlement(settlementCode)
+    if (!settlement) return `unknown:${Math.floor(latitude * 2)}:${Math.floor(longitude * 2)}`
+    return level === 'region' ? `region:${settlement.region}` : `district:${settlement.region}:${settlement.district || settlement.region}`
+}
+
+function inGeoGroup(row: { settlement_code: string | null; latitude: string | number; longitude: string | number }, groupId?: string): boolean {
+    if (!groupId) return true
+    const level = groupId.startsWith('region:') ? 'region' : 'district'
+    return geoGroupKey(row.settlement_code, Number(row.latitude), Number(row.longitude), level) === groupId
+}
 
 export interface MapProviderAdapter {
     toProviderPoint(point: MapPoint): unknown
@@ -83,6 +95,7 @@ export const syncMapFilters = (filters: Partial<MapFilterState>, mapCenter?: Map
     ...(filters.settlementCode ? { settlementCode: filters.settlementCode } : {}),
     ...(filters.geoSettlementCode ? { geoSettlementCode: filters.geoSettlementCode } : {}),
     ...(filters.region?.trim() ? { region: filters.region.trim() } : {}),
+    ...(filters.geoGroupId ? { geoGroupId: filters.geoGroupId } : {}),
     ...(filters.cityBoundary ? { cityBoundary: filters.cityBoundary } : {}),
     ...(filters.cityOutsideKm !== undefined ? { cityOutsideKm: filters.cityOutsideKm } : {}),
     ...(filters.nationwide ? { nationwide: true } : {}),
@@ -147,7 +160,7 @@ export class MapService {
         for (const { kind, row } of buckets) {
             const settlement = getSettlement(row.settlement_code)
             const name = settlement ? level === 'region' ? settlement.region : settlement.district || settlement.region : 'Місце без перевіреного району'
-            const key = settlement ? level === 'region' ? `region:${settlement.region}` : `district:${settlement.region}:${settlement.district || settlement.region}` : `unknown:${Math.floor(Number(row.latitude) * 2)}:${Math.floor(Number(row.longitude) * 2)}`
+            const key = geoGroupKey(row.settlement_code, Number(row.latitude), Number(row.longitude), level)
             const count = Number(row.count)
             const current = groups.get(key) ?? { id: key, level: settlement ? level : 'unknown', name, latitude: 0, longitude: 0, weightedLatitude: 0, weightedLongitude: 0,
                 bounds: { south: Number(row.south), north: Number(row.north), west: Number(row.west), east: Number(row.east) }, count: 0, productCount: 0, buyRequestCount: 0 }
@@ -191,7 +204,7 @@ export class MapService {
         const publicLat = 'public_point.latitude'
         const publicLon = 'public_point.longitude'
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
-            min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `p.id, p.title, public_point.geo_zone, public_point.latitude, public_point.longitude, p.category_id, c.name AS category_name, c.image_index, p.price, p.currency, p.quantity, p.reserved_quantity, p.unit, p.delivery_mode, p.delivery_options,
+            min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `p.id, p.title, public_point.geo_zone, public_point.settlement_code, public_point.latitude, public_point.longitude, p.category_id, c.name AS category_name, c.image_index, p.price, p.currency, p.quantity, p.reserved_quantity, p.unit, p.delivery_mode, p.delivery_options,
             public_point.exact AS is_public_point,
             NULL AS public_address,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
@@ -202,7 +215,7 @@ export class MapService {
             ${listingPublicLocationSql('p', 'geo_zone')}
             ${aggregate ? '' : 'LEFT JOIN LATERAL (SELECT url FROM product_photos WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) photo ON true'}
             WHERE ${conditions.join(' AND ')} ${aggregate ? `GROUP BY public_point.settlement_code, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLat} * 2) END, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLon} * 2) END` : 'ORDER BY p.id'}`, parameters)
-        return aggregate ? result.rows as GeoBucket[] : result.rows.map((row) => this.marker(row, 'product'))
+        return aggregate ? result.rows as GeoBucket[] : result.rows.filter(row => inGeoGroup(row, filters.geoGroupId)).map((row) => this.marker(row, 'product'))
     }
 
     private async buyRequests(center: MapPoint, filters: MapFilterState, aggregate: true): Promise<GeoBucket[]>
@@ -232,14 +245,14 @@ export class MapService {
         const publicLat = 'public_point.latitude'
         const publicLon = 'public_point.longitude'
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
-            min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `r.id, r.title, r.requested_quantity AS quantity, r.unit, r.delivery_options, public_point.geo_area, public_point.latitude, public_point.longitude, r.category_id, c.name AS category_name, c.image_index, photo.url AS photo_url,
+            min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `r.id, r.title, r.requested_quantity AS quantity, r.unit, r.delivery_options, public_point.geo_area, public_point.settlement_code, public_point.latitude, public_point.longitude, r.category_id, c.name AS category_name, c.image_index, photo.url AS photo_url,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
             public_point.exact AS is_public_point,
             NULL AS public_address,
             ${distanceSql(distancePoint)} AS distance_km, ${search?.rank ?? '0'} AS relevance`
         const result = await this.queryable.query(`SELECT ${select} FROM buy_requests r JOIN categories c ON c.id = r.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id JOIN users u ON u.id = r.buyer_id
             ${requestPublicLocationSql} ${aggregate ? '' : 'LEFT JOIN LATERAL (SELECT url FROM buy_request_photos WHERE buy_request_id = r.id ORDER BY sort_order, id LIMIT 1) photo ON true'} WHERE ${conditions.join(' AND ')} ${aggregate ? `GROUP BY public_point.settlement_code, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLat} * 2) END, CASE WHEN public_point.settlement_code IS NULL THEN floor(${publicLon} * 2) END` : 'ORDER BY r.id'}`, parameters)
-        return aggregate ? result.rows as GeoBucket[] : result.rows.map((row) => this.marker(row, 'buyRequest'))
+        return aggregate ? result.rows as GeoBucket[] : result.rows.filter(row => inGeoGroup(row, filters.geoGroupId)).map((row) => this.marker(row, 'buyRequest'))
     }
 
     private marker(row: any, kind: MapMarker['kind']): MapMarker {

@@ -402,6 +402,8 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
         if (request.query.region !== undefined && (!region || !settlementCodesInRegion(region).length)) return { status: 400, body: { error: 'INVALID_REGION' } }
         if (settlement && (!cityName || cityName !== settlement.name)) return { status: 400, body: { error: 'INVALID_SEARCH_CITY' } }
         const nationwide = request.query.nationwide === 'true'
+        const geoGroupId = request.query.geoGroupId
+        if (geoGroupId !== undefined && (!nationwide || typeof geoGroupId !== 'string' || geoGroupId.length > 300 || !/^(region:|district:|unknown:)/.test(geoGroupId))) return { status: 400, body: { error: 'INVALID_GEO_GROUP' } }
         const nearby = request.query.nearby === 'true'
         if (nearby && (nationwide || cityName || request.query.cityOutsideKm !== undefined)) return { status: 400, body: { error: 'CONFLICTING_SEARCH_SCOPE' } }
         const cityOutsideKm = request.query.cityOutsideKm === undefined ? undefined : clampRadius(request.query.cityOutsideKm as string | undefined)
@@ -424,6 +426,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
             settlementCode: settlement?.code,
             geoSettlementCode: geoSettlement?.code,
             region,
+            geoGroupId: geoGroupId as string | undefined,
             cityBoundary: boundary ?? undefined,
             cityOutsideKm,
             categoryId: typeof request.query.categoryId === 'string' ? request.query.categoryId : undefined,
