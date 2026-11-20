@@ -6,7 +6,7 @@ export function geoLevelForViewport(zoom: number, viewport: Pick<MapViewport, 's
     if (!nationwide || !viewport) return null
     const span = viewport.north - viewport.south
     if (zoom <= 7 && span >= 2) return 'region'
-    if (zoom <= 11 && span >= .15) return 'district'
+    if (zoom <= 9 && span >= .15) return 'district'
     return null
 }
 export function mapStage(zoom: number, width: number, height: number): MapStage {

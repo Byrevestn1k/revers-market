@@ -571,9 +571,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
                     showGroupPreview(items, group.name)
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
-                    const nextZoom = group.level === 'region' ? 9 : Math.min(14, Math.max(map.getZoom() + 2, 12))
+                    const nextZoom = group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
-                    if (distinct && map.getBoundsZoom(bounds.pad(.2)) > map.getZoom()) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
+                    if (distinct && map.getBoundsZoom(bounds.pad(.2)) >= nextZoom) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
                     else {
                         const nearest = [...items].sort((a, b) => Math.hypot(a.latitude - group.latitude, a.longitude - group.longitude) - Math.hypot(b.latitude - group.latitude, b.longitude - group.longitude))[0]
                         map.flyTo([nearest.latitude, nearest.longitude], nextZoom, { duration: .6 })
