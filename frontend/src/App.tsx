@@ -529,7 +529,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         const map = mapInstance.current, layer = markerLayer.current
         if (!map || !layer || !viewport) return
         layer.clearLayers(); markerElements.current.clear()
-        const points = selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
+        const points = visibleGeoGroups.length ? [] : selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
         const nodes = buildMapNodes(points, (item) => map.latLngToContainerPoint([item.latitude, item.longitude]), {
             zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds,
             reservedPoints: homeLocation ? [map.latLngToContainerPoint([homeLocation.latitude, homeLocation.longitude])] : [],
@@ -691,7 +691,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>{sellerProfile.exactAddress || sellerProfile.location || 'Місце не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
-                <p className="map-result-count">{visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : selection ? `${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} продавців` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                <p className="map-result-count">{selection ? `${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} продавців` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
                 {selection && scopedMarkers.length > 1 && <details className="map-group-filters"><summary>Пошук і фільтри в цій точці</summary>
                     <label>Пошук у групі<input value={groupQuery} onChange={event => setGroupQuery(event.target.value)} placeholder="Назва товару" /></label>
                     <label>Продавець<select value={groupOwner} onChange={event => { setGroupOwner(event.target.value); setGroupCategory('') }}><option value="">Усі продавці</option>{groupOwners.map(owner => <option key={owner.id} value={owner.id}>{owner.nickname || owner.username}</option>)}</select></label>
