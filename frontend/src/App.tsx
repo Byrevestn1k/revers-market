@@ -237,7 +237,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         try { sessionStorage.setItem('discoverMapState', JSON.stringify(state)) } catch { /* Search remains usable when browser storage is unavailable. */ }
     }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
-    const setSelection = (next: MapSelection | null) => { updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) setActiveMarkerKey(null) }
+    const groupRequestSequence = useRef(0)
+    const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) setActiveMarkerKey(null) }
     const updateSummaryArrows = () => {
         const panel = summaryElement.current
         if (panel) setSummaryArrows({ up: panel.scrollTop > 2, down: panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2 })
@@ -448,7 +449,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         updateViewport()
         const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
         observer.observe(mapElement.current)
-        return () => { observer.disconnect(); map.remove(); mapInstance.current = null; markerLayer.current = null }
+        return () => { groupRequestSequence.current++; observer.disconnect(); map.remove(); mapInstance.current = null; markerLayer.current = null }
     }, [])
 
     useEffect(() => {
@@ -548,8 +549,13 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             const marker = L.marker([group.latitude, group.longitude], { icon: L.divIcon({ className: 'map-geo-wrap', html: element, iconSize: [112, 78], iconAnchor: [56, 39] }), title: label, alt: label, keyboard: true })
             marker.on('click', async () => {
                 const initialKey = currentRequestKey.current
+                const sequence = ++groupRequestSequence.current
                 const params = new URLSearchParams({ latitude: String(searchOrigin.latitude), longitude: String(searchOrigin.longitude), radiusKm: String(radius), nationwide: 'true', geoGroupId: group.id, showProducts: String(showProducts), showBuyRequests: String(showBuyRequests), searchIn })
-                for (const key of ['south', 'north', 'west', 'east'] as const) params.set(key, String(viewport[key]))
+                const padding = .000001
+                params.set('south', String(Math.max(-90, group.bounds.south - padding)))
+                params.set('north', String(Math.min(90, group.bounds.north + padding)))
+                params.set('west', String(Math.max(-180, group.bounds.west - padding)))
+                params.set('east', String(Math.min(180, group.bounds.east + padding)))
                 if (geoZone.trim()) params.set('geoZone', geoZone.trim())
                 if (region) params.set('region', region)
                 if (geoSettlement) params.set('geoSettlementCode', geoSettlement.code)
@@ -559,10 +565,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 if (deliveryMethod) params.set('deliveryMethod', deliveryMethod)
                 try {
                     const result = await request('/api/map/markers?' + params)
-                    if (currentRequestKey.current !== initialKey) return
+                    if (currentRequestKey.current !== initialKey || groupRequestSequence.current !== sequence) return
                     const items = result.markers as MapMarker[]
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
                     showGroupPreview(items, group.name)
+                    revealSummary()
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
                     const nextZoom = group.level === 'region' ? 9 : Math.min(14, Math.max(map.getZoom() + 2, 12))
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
@@ -571,7 +578,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const nearest = [...items].sort((a, b) => Math.hypot(a.latitude - group.latitude, a.longitude - group.longitude) - Math.hypot(b.latitude - group.latitude, b.longitude - group.longitude))[0]
                         map.flyTo([nearest.latitude, nearest.longitude], nextZoom, { duration: .6 })
                     }
-                } catch { notify('Не вдалося відкрити групу. Спробуйте ще раз.') }
+                } catch { if (currentRequestKey.current === initialKey && groupRequestSequence.current === sequence) notify('Не вдалося відкрити групу. Спробуйте ще раз.') }
             })
             marker.addTo(layer)
         }
