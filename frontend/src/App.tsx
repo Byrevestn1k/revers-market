@@ -569,7 +569,6 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     const items = result.markers as MapMarker[]
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
                     showGroupPreview(items, group.name)
-                    revealSummary()
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
                     const nextZoom = group.level === 'region' ? 9 : Math.min(14, Math.max(map.getZoom() + 2, 12))
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
@@ -602,12 +601,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.on('click', () => {
                 if (node.items.length === 1 || node.type === 'product' || node.type === 'request') { showMarkerPreview(node.items[0]); return }
                 if (!(selection && (groupOwner || groupCategory || groupQuery.trim()) && node.items.every(item => scopedMarkers.some(selected => markerKey(selected) === markerKey(item))))) showGroupPreview(node.items)
-                if (node.type === 'seller' && node.items[0].owner) {
-                    const points = markers.filter(item => item.owner?.id === node.items[0].owner.id && item.kind === node.items[0].kind)
-                    if (points.length) map.fitBounds(L.latLngBounds(points.map(point => [point.latitude, point.longitude])), { padding: [55, 55], maxZoom: points.length === 1 ? 14 : 16 })
-                    return
-                }
-                if (node.type === 'cluster') {
+                if (node.type === 'cluster' || node.type === 'seller') {
                     const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
                     const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
                     if (distinct) {
@@ -615,7 +609,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
                         else map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(currentZoom + 2, 19))
-                    } else revealSummary()
+                    }
                 }
             })
             marker.addTo(layer)
