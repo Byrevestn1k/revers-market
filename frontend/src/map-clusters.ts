@@ -55,7 +55,7 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
     }
     const addAtPoint = (items: SellerProductPoint[]) => {
         const first = items[0]
-        const atExpandedPoint = options.expandedPoint === `${first.latitude}:${first.longitude}` && items.every(item => item.latitude === first.latitude && item.longitude === first.longitude)
+        const atExpandedPoint = options.zoom >= 17 && options.expandedPoint === `${first.latitude}:${first.longitude}` && items.every(item => item.latitude === first.latitude && item.longitude === first.longitude)
         const owners = new Map<string, SellerProductPoint[]>()
         if (atExpandedPoint) for (const item of items) {
             const key = `${item.kind}:${item.owner?.id ?? item.id}`
@@ -88,6 +88,7 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
     }
     const unique: SellerProductPoint[] = []
     for (const group of samePoint.values()) {
+        if (options.zoom < 17 && options.mode !== 'products' && group.length > 1) { candidates.push(makeNode(group, 'cluster')); continue }
         if (addAtPoint(group)) continue
         const oneOwner = group.every(item => item.kind === group[0].kind && item.owner?.id && item.owner.id === group[0].owner?.id)
         if (group.length > 1 && (!oneOwner || (group.length > 12 && options.mode !== 'products'))) candidates.push(makeNode(group, oneOwner ? 'seller' : 'cluster'))

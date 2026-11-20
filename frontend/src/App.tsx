@@ -227,6 +227,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [expanded, setExpanded] = useState(false)
     const [selection, updateSelection] = useState<MapSelection | null>(null)
     const [expandedPoint, setExpandedPoint] = useState<string | null>(null)
+    useEffect(() => { if (zoom < 17) setExpandedPoint(null) }, [zoom])
     const [groupOwner, setGroupOwner] = useState('')
     const [groupCategory, setGroupCategory] = useState('')
     const [groupQuery, setGroupQuery] = useState('')
@@ -610,7 +611,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
                         else map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(currentZoom + 2, 19))
-                    } else setExpandedPoint(`${node.items[0].latitude}:${node.items[0].longitude}`)
+                    } else if (map.getZoom() < 17) map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(map.getZoom() + 2, 17))
+                    else setExpandedPoint(`${node.items[0].latitude}:${node.items[0].longitude}`)
                 }
             })
             marker.addTo(layer)
