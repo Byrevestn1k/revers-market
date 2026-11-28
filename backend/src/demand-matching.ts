@@ -100,7 +100,7 @@ export function matchesDemandCriteria(criteria: DemandCriteria, request: MatchRe
   }
   if (criteria.deliveryOptions || request.deliveryOptions || requireExactDelivery) {
     const result = matchDelivery(
-      { options: request.deliveryOptions ?? null, place: { settlementCode: null, region: null, publicPoint: null } },
+      { options: request.deliveryOptions ?? null, place: { settlementCode: request.settlementCode, region: request.region, publicPoint: request.publicPoint, verifiedPoint: request.verifiedPoint, ...(request.exactLocation ? { precision: 'exact' as const } : {}) } },
       { options: criteria.deliveryOptions ?? null, place: { settlementCode: null, region: null, publicPoint: null } },
     );
     return result.status === 'EXACT_MATCH';

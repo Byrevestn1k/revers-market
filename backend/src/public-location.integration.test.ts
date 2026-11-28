@@ -24,7 +24,7 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 expect(guest.settlement.code).toBe('osm:relation:336075')
             } finally { await pool.query('DELETE FROM users WHERE username_normalized=$1', [username]) }
         }, 60000)
-        it('keeps offer delivery matching stable when the public landmark moves', async () => {
+        it('requires confirmation before moving legacy delivery to the public landmark', async () => {
             const app = createApp()
             const owner = request.agent(app)
             const suffix = String(Date.now())
@@ -36,21 +36,79 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 const seller = (await pool.query("INSERT INTO users(username,username_normalized,country_code,phone) VALUES($1,$1,'UA',$2) RETURNING id", [sellerName, '+38067' + suffix.slice(-7)])).rows[0].id
                 const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
                 const code = 'UA56060470010041018'
-                const buyerOptions = [{ method: 'SELF_PICKUP', radiusKm: 10, place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.6199, longitude: 26.2516 }, precision: 'exact' } }]
+                const buyerOptions = [{ method: 'SELF_PICKUP', radiusKm: 5, place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.6199, longitude: 26.2516 }, precision: 'exact' } }]
                 const sellerOptions = [{ method: 'SELF_PICKUP', place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.62, longitude: 26.25 } } }]
                 const listing = (await pool.query("INSERT INTO buy_requests (buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,latitude,longitude,settlement_code,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES ($1,$2,'Delivery isolation test',1,'kg','UAH','Рівне',50.6199,26.2516,$3,$4,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$3,'Рівне','polygon') RETURNING id", [buyer, category, code, JSON.stringify(buyerOptions)])).rows[0].id
                 await pool.query("INSERT INTO offers(buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,1,'kg',10,'UAH','pickup',$3)", [listing, seller, JSON.stringify(sellerOptions)])
                 const offers = async () => (await owner.get(`/api/buy-requests/${listing}/offers`)).body.offers[0]
                 const before = await offers()
                 expect(before.deliveryCompatibility.status).toBe('EXACT_MATCH')
-                const move = await owner.patch(`/api/buy-requests/${listing}`).send({ publicLocation: { latitude: 50.5206, longitude: 26.2425, settlementCode: 'UA56060250010051586' } })
+                const publicLocation = { latitude: 50.5206, longitude: 26.2425, settlementCode: 'UA56060250010051586' }
+                const transitionOptions = buyerOptions.map(option => ({ ...option, useListingPoint: true }))
+                expect((await owner.patch(`/api/buy-requests/${listing}`).send({ minPrice: 1 })).status).toBe(200)
+                const oldTerms = (await pool.query('SELECT delivery_options FROM buy_requests WHERE id=$1', [listing])).rows[0].delivery_options
+                expect(oldTerms).toEqual(buyerOptions)
+                const outsider = request.agent(app)
+                const outsiderName = `city_outsider_${suffix}`
+                expect((await outsider.post('/api/auth/register').send({ username: outsiderName, email: `${outsiderName}@example.com`, countryCode: 'UA', phone: '+38068' + suffix.slice(-7), password: 'StrongPassword1', passwordConfirmation: 'StrongPassword1' })).status).toBe(201)
+                try {
+                    expect((await outsider.patch(`/api/buy-requests/${listing}`).send({ publicLocation, deliveryOptions: transitionOptions, confirmListingPoint: true })).status).toBe(404)
+                } finally { await pool.query('DELETE FROM users WHERE username_normalized=$1', [outsiderName]) }
+                expect((await owner.patch(`/api/buy-requests/${listing}`).send({ publicLocation, deliveryOptions: transitionOptions })).status).toBe(400)
+                const move = await owner.patch(`/api/buy-requests/${listing}`).send({ publicLocation, deliveryOptions: transitionOptions, confirmListingPoint: true })
                 expect(move.status, JSON.stringify(move.body)).toBe(200)
                 const after = await offers()
                 expect(after.deliveryOptions).toEqual(before.deliveryOptions)
-                expect(after.deliveryCompatibility).toEqual(before.deliveryCompatibility)
+                expect(after.deliveryCompatibility.status).toBe('NO_MATCH')
+                expect((await owner.patch(`/api/buy-requests/${listing}`).send({ minPrice: 2 })).status).toBe(200)
+                expect((await owner.patch(`/api/buy-requests/${listing}`).send({ deliveryOptions: buyerOptions })).status).toBe(400)
+                expect((await pool.query('SELECT latitude::float8, longitude::float8 FROM buy_requests WHERE id=$1', [listing])).rows[0]).toEqual({ latitude: 50.6199, longitude: 26.2516 })
             } finally {
                 await pool.query('DELETE FROM users WHERE username_normalized=ANY($1::text[])', [[buyerName, sellerName]])
             }
+        }, 60000)
+        it('uses the product point after a confirmed transition without changing the historical deal', async () => {
+            const app = createApp(), sellerAgent = request.agent(app), buyerAgent = request.agent(app), outsider = request.agent(app)
+            const suffix = String(Date.now()), names = [`prod_s_${suffix}`, `prod_b_${suffix}`, `prod_x_${suffix}`]
+            try {
+                for (const [index, agent] of [sellerAgent, buyerAgent, outsider].entries()) {
+                    const response = await agent.post('/api/auth/register').send({ username: names[index], email: `${names[index]}@example.com`, countryCode: 'UA', phone: `+380${['50','67','68'][index]}${suffix.slice(-7)}`, password: 'StrongPassword1', passwordConfirmation: 'StrongPassword1' })
+                    expect(response.status).toBe(201)
+                }
+                const users = await pool.query('SELECT id,username FROM users WHERE username_normalized=ANY($1::text[])', [names])
+                const id = (name: string) => users.rows.find(row => row.username === name).id
+                const category = (await pool.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
+                const rivne = 'UA56060470010041018', zdol = 'UA56060250010051586'
+                const oldPlace = { settlementCode: zdol, region: 'Рівненська область', publicPoint: { latitude: 50.5206, longitude: 26.2425 }, precision: 'exact', confirmCity: true }
+                const productOptions = [{ method: 'SELLER_DELIVERY', radiusKm: 5, place: oldPlace }]
+                const buyerOptions = [{ method: 'SELLER_DELIVERY', useListingPoint: true }]
+                const product = (await pool.query("INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,latitude,longitude,status,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Legacy delivery product',5,'kg',10,'UAH','seller_delivery','Здолбунів',50.5206,26.2425,'active',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id", [id(names[0]),category,JSON.stringify(productOptions),rivne])).rows[0].id
+                const listing = (await pool.query("INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Product matching request',1,'kg','UAH','Рівне',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id",[id(names[1]),category,JSON.stringify(buyerOptions),rivne])).rows[0].id
+                const offer = (await pool.query("INSERT INTO offers(buy_request_id,seller_id,product_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,$3,1,'kg',10,'UAH','delivery',$4) RETURNING id",[listing,id(names[0]),product,JSON.stringify(productOptions)])).rows[0].id
+                const order = (await pool.query("INSERT INTO orders(buy_request_id,buyer_id,seller_id,offer_id,currency,subtotal,conditions_snapshot) VALUES($1,$2,$3,$4,'UAH',10,$5) RETURNING id",[listing,id(names[1]),id(names[0]),offer,JSON.stringify({ delivery: productOptions })])).rows[0].id
+                const beforeDeal = (await pool.query('SELECT to_jsonb(o) AS value FROM orders o WHERE id=$1',[order])).rows[0].value
+                const compatibility = async () => (await buyerAgent.get(`/api/buy-requests/${listing}/offers`)).body.offers[0].deliveryCompatibility.status
+                expect(await compatibility()).toBe('NO_MATCH')
+                expect((await sellerAgent.patch(`/api/products/${product}`).send({ price: 11 })).status).toBe(200)
+                expect(await compatibility()).toBe('NO_MATCH')
+                const publicLocation = { latitude: 50.6200, longitude: 26.2516, settlementCode: rivne, confirmCity: true }
+                const newOptions = productOptions.map(option => ({ ...option, useListingPoint: true }))
+                expect((await sellerAgent.patch(`/api/products/${product}`).send({ publicLocation, deliveryOptions: newOptions })).status).toBe(400)
+                expect((await outsider.patch(`/api/products/${product}`).send({ publicLocation, deliveryOptions: newOptions, confirmListingPoint: true })).status).toBe(404)
+                const transition = await sellerAgent.patch(`/api/products/${product}`).send({ publicLocation, deliveryOptions: newOptions, confirmListingPoint: true })
+                expect(transition.status, JSON.stringify(transition.body)).toBe(200)
+                expect(await compatibility()).toBe('EXACT_MATCH')
+                expect((await sellerAgent.patch(`/api/products/${product}`).send({ price: 12 })).status).toBe(200)
+                expect(await compatibility()).toBe('EXACT_MATCH')
+                const newOffer = (await pool.query("INSERT INTO offers(buy_request_id,seller_id,product_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,$3,1,'kg',12,'UAH','delivery',$4) RETURNING id",[listing,id(names[0]),product,JSON.stringify(newOptions)])).rows[0].id
+                const offerList = (await buyerAgent.get(`/api/buy-requests/${listing}/offers`)).body.offers
+                expect(offerList.find((item: { id: string }) => item.id === newOffer).deliveryCompatibility.status).toBe('EXACT_MATCH')
+                const stored = (await pool.query('SELECT latitude::float8,longitude::float8,delivery_options FROM products WHERE id=$1',[product])).rows[0]
+                expect(stored).toEqual({ latitude: 50.5206, longitude: 26.2425, delivery_options: newOptions })
+                expect((await pool.query('SELECT to_jsonb(o) AS value FROM orders o WHERE id=$1',[order])).rows[0].value).toEqual(beforeDeal)
+                expect((await pool.query('SELECT count(*)::int AS count FROM orders WHERE buy_request_id=$1',[listing])).rows[0].count).toBe(1)
+                await pool.query('DELETE FROM orders WHERE id=$1',[order])
+            } finally { await pool.query('DELETE FROM users WHERE username_normalized=ANY($1::text[])',[names]) }
         }, 60000)
         it('keeps historical coordinates private and searches only confirmed public points', async () => {
             const app = createApp()

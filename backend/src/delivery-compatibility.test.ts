@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchDelivery, postalTermsDefined, productSupportsOption, validateDeliveryOptions, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js';
+import { matchDelivery, newListingDeliveryOptions, validListingPointTransition, postalTermsDefined, productSupportsOption, validateDeliveryOptions, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js';
 
 const rivne: DeliveryPlace = { settlementCode: 'UA56060470010041018', region: 'Рівненська область', publicPoint: { latitude: 50.62, longitude: 26.25 }, verifiedPoint: true };
 const lutsk: DeliveryPlace = { settlementCode: null, region: 'Волинська область', publicPoint: { latitude: 50.75, longitude: 25.33 }, verifiedPoint: true };
@@ -8,12 +8,41 @@ const buyer = (options: DeliveryOption[], place = rivne) => ({ options, place })
 const seller = (options: DeliveryOption[], place = rivne) => ({ options, place });
 
 describe('delivery compatibility', () => {
+  it('uses the listing point for new delivery options even if the client supplies another centre', () => {
+    expect(newListingDeliveryOptions([{ method: 'SELLER_DELIVERY', radiusKm: 10, place: lutsk }])).toEqual([{ method: 'SELLER_DELIVERY', radiusKm: 10, useListingPoint: true }]);
+    expect(newListingDeliveryOptions([{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }])).toEqual([{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }]);
+  });
+
   it('checks pickup with geographic kilometres and regions', () => {
     expect(matchDelivery(buyer([{ method: 'SELF_PICKUP', radiusKm: 50 }]), seller([{ method: 'SELF_PICKUP' }])).status).toBe('EXACT_MATCH');
     expect(matchDelivery(buyer([{ method: 'SELF_PICKUP', radiusKm: 10 }]), seller([{ method: 'SELF_PICKUP' }], lutsk)).status).toBe('NO_MATCH');
     expect(matchDelivery(buyer([{ method: 'SELF_PICKUP', region: 'Рівненська область' }]), seller([{ method: 'SELF_PICKUP' }], lutsk)).status).toBe('NO_MATCH');
     expect(matchDelivery(buyer([{ method: 'SELF_PICKUP', radiusKm: 50 }], unknown), seller([{ method: 'SELF_PICKUP' }])).status).toBe('UNKNOWN');
     expect(matchDelivery(buyer([{ method: 'SELF_PICKUP', radiusKm: 1 }]), seller([{ method: 'SELF_PICKUP' }])).status).toBe('UNKNOWN');
+  });
+
+  it('keeps the old delivery centre until the listing is switched to its own point', () => {
+    const old = { ...lutsk, precision: 'exact' as const };
+    const listing = { ...rivne, precision: 'exact' as const };
+    const wanted = buyer([{ method: 'SELLER_DELIVERY' }], listing);
+    const legacy: DeliveryOption = { method: 'SELLER_DELIVERY', radiusKm: 10, place: old };
+    expect(matchDelivery(wanted, seller([legacy], listing)).status).toBe('NO_MATCH');
+    expect(matchDelivery(wanted, seller([{ ...legacy, useListingPoint: true }], listing)).status).toBe('EXACT_MATCH');
+    expect(legacy.place).toEqual(old);
+  });
+
+  it('requires a confirmed geographic change and retains the legacy centre', () => {
+    const previous: DeliveryOption[] = [{ method: 'SELLER_DELIVERY', radiusKm: 10, place: lutsk }];
+    const next = [{ ...previous[0], useListingPoint: true as const }];
+    const current = { latitude: 50.62, longitude: 26.25, settlementCode: rivne.settlementCode };
+    const publicLocation = { latitude: 50.63, longitude: 26.25, settlementCode: rivne.settlementCode };
+    expect(validListingPointTransition(previous, undefined, { price: 20 }, current)).toBe(true);
+    expect(validListingPointTransition(previous, next, { publicLocation }, current)).toBe(false);
+    expect(validListingPointTransition(previous, next, { publicLocation, confirmListingPoint: false }, current)).toBe(false);
+    expect(validListingPointTransition(previous, next, { publicLocation: { ...current }, confirmListingPoint: true }, current)).toBe(false);
+    expect(validListingPointTransition(previous, next, { publicLocation, confirmListingPoint: true }, current)).toBe(true);
+    expect(validListingPointTransition(next, next, { price: 20 }, current)).toBe(true);
+    expect(validListingPointTransition(previous, [{ ...next[0], place: rivne }], { publicLocation, confirmListingPoint: true }, current)).toBe(false);
   });
 
   it('checks seller delivery reach independently from pickup reach', () => {

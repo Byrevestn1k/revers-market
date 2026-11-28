@@ -19,7 +19,7 @@ import { listingSearchColumns, smartSearchSql } from './smart-search.js'
 import { notifyDemandSubscriptions } from './demand-subscriptions.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ExternalUrlPhotoStorage, type PhotoUpload, type StoredPhoto } from './photo-storage.js'
-import { matchDelivery, postalTermsDefined, productSupportsOption, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js'
+import { matchDelivery, postalTermsDefined, productSupportsOption, validListingPointTransition, newListingDeliveryOptions, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js'
 import { verifiedDeliveryOptions, verifiedDeliveryPlace, verifiedInputPoint, verifiedOptionsForMatching } from './delivery-geography.js'
 import { isDeepStrictEqual } from 'node:util'
 import { validateAttributes } from './category-attributes.js'
@@ -96,7 +96,9 @@ const offerSelect = `SELECT o.*, o.xmin::text AS revision, u.username AS seller_
     r.category_id, r.attributes AS request_attributes, r.requested_quantity AS request_quantity, r.unit AS request_unit, r.min_unit_price AS request_min_price, r.max_unit_price AS request_max_price,
     r.preferred_delivery AS request_delivery, r.receipt_method AS request_receipt_method, r.delivery_options AS request_delivery_options,
     r.settlement_code AS request_settlement_code, NULL::numeric AS request_latitude, NULL::numeric AS request_longitude,
-    p.settlement_code AS product_settlement_code, NULL::numeric AS product_latitude, NULL::numeric AS product_longitude,
+    CASE WHEN r.public_settlement_confirmation IS NOT NULL THEN r.public_settlement_code END AS request_public_code, CASE WHEN r.public_settlement_confirmation IS NOT NULL THEN ST_Y(r.public_location::geometry) END AS request_public_lat, CASE WHEN r.public_settlement_confirmation IS NOT NULL THEN ST_X(r.public_location::geometry) END AS request_public_lon,
+    CASE WHEN p.public_settlement_confirmation IS NOT NULL THEN p.public_settlement_code END AS product_public_code, CASE WHEN p.public_settlement_confirmation IS NOT NULL THEN ST_Y(p.public_location::geometry) END AS product_public_lat, CASE WHEN p.public_settlement_confirmation IS NOT NULL THEN ST_X(p.public_location::geometry) END AS product_public_lon,
+    p.settlement_code AS product_settlement_code, p.delivery_options AS product_delivery_options, NULL::numeric AS product_latitude, NULL::numeric AS product_longitude,
     r.status AS request_status,
     c.name AS request_category_name, c.image_index AS request_category_image_index,
     (SELECT round(avg(rv.rating), 2) FROM reviews rv JOIN orders d ON d.id = rv.order_id WHERE rv.reviewee_id = u.id AND rv.published_at IS NOT NULL AND d.status <> 'cancelled' AND d.seller_id = u.id AND d.buyer_id = rv.reviewer_id) AS seller_rating,
@@ -174,10 +176,13 @@ interface OfferRow {
     request_delivery: string | null
     request_receipt_method: string | null
     request_delivery_options: DeliveryOption[] | null
+    request_public_code: string | null; request_public_lat: number | string | null; request_public_lon: number | string | null
+    product_public_code: string | null; product_public_lat: number | string | null; product_public_lon: number | string | null
     request_settlement_code: string | null
     request_latitude: number | string | null
     request_longitude: number | string | null
     request_address_visibility: 'private' | 'public'
+    product_delivery_options: DeliveryOption[] | null
     product_settlement_code: string | null
     product_latitude: number | string | null
     product_longitude: number | string | null
@@ -232,6 +237,11 @@ const deliveryPlace = (code: string | null, latitude: number | string | null, lo
     settlementCode: code, region: getSettlement(code)?.region ?? null,
     publicPoint: latitude === null || longitude === null ? null : { latitude: Number(latitude), longitude: Number(longitude) },
 })
+const publicDeliveryPlace = (code: string | null, lat: number | string | null, lon: number | string | null): DeliveryPlace => ({ ...deliveryPlace(code, lat, lon), precision: 'exact', verifiedPoint: Boolean(code && lat != null && lon != null) })
+const effectiveOfferOptions = (row: OfferRow): DeliveryOption[] | null => row.delivery_options?.map(option => {
+    const current = row.product_id ? row.product_delivery_options?.find(item => item.method === option.method) : null
+    return current?.useListingPoint ? { ...option, useListingPoint: true } : option
+}) ?? null
 const offerDto = async (row: OfferRow) => ({
     id: row.id, seller: { id: row.seller_id, username: row.seller_username, rating: row.seller_rating == null ? null : Number(row.seller_rating), avatarUrl: row.seller_avatar, completedDeals: row.seller_deals ?? 0 }, buyRequestId: row.buy_request_id, requestTitle: row.request_title, requestStatus: row.request_status,
     existingProduct: row.product_id ? { id: row.product_id, title: row.product_title } : null,
@@ -240,8 +250,8 @@ const offerDto = async (row: OfferRow) => ({
     quantity: Number(row.offered_quantity), acceptedQuantity: Number(row.accepted_quantity), unit: row.unit,
     price: { amount: Number(row.unit_price), currency: row.currency }, delivery: row.delivery, deliveryOptions: row.delivery_options, note: row.note,
     deliveryCompatibility: matchDelivery(
-        { options: await verifiedOptionsForMatching(row.request_delivery_options), place: await verifiedDeliveryPlace(deliveryPlace(row.request_settlement_code, row.request_latitude, row.request_longitude)) },
-        { options: await verifiedOptionsForMatching(row.delivery_options), place: await verifiedDeliveryPlace(deliveryPlace(row.product_settlement_code, row.product_latitude, row.product_longitude)) },
+        { options: await verifiedOptionsForMatching(row.request_delivery_options), place: row.request_delivery_options?.some(option => option.useListingPoint) ? publicDeliveryPlace(row.request_public_code, row.request_public_lat, row.request_public_lon) : await verifiedDeliveryPlace(deliveryPlace(row.request_settlement_code, row.request_latitude, row.request_longitude)) },
+        { options: await verifiedOptionsForMatching(effectiveOfferOptions(row)), place: effectiveOfferOptions(row)?.some(option => option.useListingPoint) ? publicDeliveryPlace(row.product_public_code, row.product_public_lat, row.product_public_lon) : await verifiedDeliveryPlace(deliveryPlace(row.product_settlement_code, row.product_latitude, row.product_longitude)) },
     ),
     additionalPhotoUrl: row.additional_photo_url, termsSnapshot: row.terms, deliverySnapshot: row.delivery_terms,
     photos: row.offer_photos ?? [], pendingNegotiation: row.pending_negotiation, waitingConfirmation: row.waiting_confirmation,
@@ -296,6 +306,7 @@ export const createBuyRequest = async (user: AuthUser, input: Record<string, unk
     const deliveryRequired = input.receiptMethod != null ? input.receiptMethod === 'SELLER_DELIVERY' : input.delivery === 'yes' || input.delivery === 'preferred' || input.deliveryRequired === true
     const preferredDelivery = input.receiptMethod != null ? input.receiptMethod === 'SELF_PICKUP' ? 'pickup' : 'seller_delivery' : input.preferredDelivery ?? (input.delivery === 'preferred' ? 'preferred' : null)
     const receiptMethod = input.receiptMethod ?? (preferredDelivery === 'pickup' && !deliveryRequired ? 'SELF_PICKUP' : preferredDelivery === 'seller_delivery' ? 'SELLER_DELIVERY' : null)
+    input = { ...input, ...(input.deliveryOptions !== undefined ? { deliveryOptions: newListingDeliveryOptions(input.deliveryOptions as DeliveryOption[]) } : {}) }
     const client = await pool.connect()
     let requestId: string
     let duplicateNotice: Awaited<ReturnType<typeof categoryDuplicates>>['notice'] = null
@@ -410,8 +421,9 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     let removedPhotos: string[] = []
     try {
     await client.query('BEGIN')
-    const current = await client.query('SELECT category_id, title, description, attributes, unit, status, fulfilled_quantity, country_code, settlement_code, geo_area, latitude, longitude, delivery_address, map_location_mode, receipt_method, requested_quantity, selected_quantity, completed_quantity, fulfillment_mode, delivery_options FROM buy_requests WHERE id = $1 AND buyer_id = $2 FOR UPDATE', [id, user.id])
+    const current = await client.query('SELECT category_id, title, description, attributes, unit, status, fulfilled_quantity, country_code, settlement_code, geo_area, latitude, longitude, delivery_address, map_location_mode, receipt_method, requested_quantity, selected_quantity, completed_quantity, fulfillment_mode, delivery_options, ST_Y(public_location::geometry)::float8 AS transition_lat, ST_X(public_location::geometry)::float8 AS transition_lon, public_settlement_code AS transition_code FROM buy_requests WHERE id = $1 AND buyer_id = $2 FOR UPDATE', [id, user.id])
     if (!current.rowCount) return { status: 404, body: { error: 'BUY_REQUEST_NOT_FOUND' } }
+    if (!validListingPointTransition(current.rows[0].delivery_options, input.deliveryOptions as DeliveryOption[] | undefined, input, { latitude: current.rows[0].transition_lat, longitude: current.rows[0].transition_lon, settlementCode: current.rows[0].transition_code })) return invalid(['confirmListingPoint'])
     const country = 'countryCode' in input ? input.countryCode : current.rows[0].country_code
     const settlement = 'settlementCode' in input ? input.settlementCode : current.rows[0].settlement_code
     if (settlement != null && country != null && country !== 'UA') return invalid(['countryCode'])
@@ -439,7 +451,8 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
         if (sellers.rowCount && sellers.rowCount > 1) return { status: 409, body: { error: 'FULFILLMENT_MODE_LOCKED', message: 'Режим одного продавця недоступний: запит уже має угоди з різними продавцями.' } }
     }
     if (input.deliveryOptions !== undefined && !postalTermsDefined(input.deliveryOptions as DeliveryOption[], current.rows[0].delivery_options)) return invalid(['deliveryOptions'])
-    if (input.deliveryOptions !== undefined && !isDeepStrictEqual(input.deliveryOptions, current.rows[0].delivery_options) && (hasOffers || hasDeals)) return { status: 409, body: { error: 'DELIVERY_OPTIONS_LOCKED', message: 'Способи отримання не можна змінити після появи пропозиції або угоди.' } }
+    const deliveryTermsWithoutPointMode = (options: DeliveryOption[] | null | undefined) => options?.map(({ useListingPoint: _mode, ...option }) => option) ?? null
+    if (input.deliveryOptions !== undefined && !isDeepStrictEqual(deliveryTermsWithoutPointMode(input.deliveryOptions as DeliveryOption[]), deliveryTermsWithoutPointMode(current.rows[0].delivery_options)) && (hasOffers || hasDeals)) return { status: 409, body: { error: 'DELIVERY_OPTIONS_LOCKED', message: 'Способи отримання не можна змінити після появи пропозиції або угоди.' } }
     const geographyFields: Record<string, string> = { countryCode: 'country_code', settlementCode: 'settlement_code', geoArea: 'geo_area', latitude: 'latitude', longitude: 'longitude', address: 'delivery_address', mapLocationMode: 'map_location_mode', receiptMethod: 'receipt_method' }
     const geographyChanged = Object.entries(geographyFields).some(([key, column]) => key in input && (key === 'latitude' || key === 'longitude'
         ? (input[key] == null ? null : Number(input[key])) !== (current.rows[0][column] == null ? null : Number(current.rows[0][column]))

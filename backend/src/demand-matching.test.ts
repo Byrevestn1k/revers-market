@@ -8,6 +8,16 @@ const demand: MatchRequest = { countryCode: 'UA', region: 'Рівненська 
 const match = (subscription: Partial<DemandCriteria> = {}, request: Partial<MatchRequest> = {}) => matchesDemandCriteria({ ...criteria, countryCode: subscription.region || subscription.settlementCodes ? null : 'UA', ...subscription }, { ...demand, ...request });
 
 describe('demand matching semantics', () => {
+  it('preserves a legacy delivery centre until the request switches to its public point', () => {
+    const publicPoint = { latitude: 50.61, longitude: 26.21 };
+    const historic = { settlementCode: null, region: null, publicPoint: { latitude: 50.75, longitude: 25.33 }, verifiedPoint: true, precision: 'exact' as const };
+    const seller = { settlementCode: null, region: null, publicPoint, verifiedPoint: true, precision: 'exact' as const };
+    const subscription = { deliveryOptions: [{ method: 'SELLER_DELIVERY' as const, radiusKm: 10, place: seller }] };
+    const request = { publicPoint, verifiedPoint: true, exactLocation: true, deliveryOptions: [{ method: 'SELLER_DELIVERY' as const, place: historic }] };
+    expect(match(subscription, request)).toBe(false);
+    expect(match(subscription, { ...request, deliveryOptions: [{ ...request.deliveryOptions[0], useListingPoint: true }] })).toBe(true);
+    expect(match(subscription, { ...request, publicPoint: null, deliveryOptions: [{ ...request.deliveryOptions[0], useListingPoint: true }] })).toBe(false);
+  });
   it('allows the category/country minimum without optional criteria', () => expect(match({countryCode: 'UA'}, { quantity: null, minPrice: null, maxPrice: null, receiptMethod: null })).toBe(true));
   it('fails closed on an unknown selected geography', () => { expect(match({countryCode: 'UA'}, { countryCode: null })).toBe(false); expect(match({ region: 'Рівненська область' }, { region: null })).toBe(false); });
   it('combines criteria with AND and cities with OR', () => {

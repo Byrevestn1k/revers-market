@@ -18,7 +18,7 @@ if (process.env.DATABASE_URL) {
   let categoryId: string;
   let subscriptionId: string;
   const notificationCount = async () => Number((await pool.query('SELECT count(*)::int AS count FROM notifications WHERE demand_subscription_id = $1', [subscriptionId])).rows[0].count);
-  const requestBody = (latitude: number | null = 50.6199, longitude: number | null = 26.2516) => ({ categoryId, title: `Географія ${suffix}`, description: '', quantity: 5, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode: rivne, latitude, longitude, mapLocationMode: 'pin', countryCode: 'UA', deliveryOptions: [{ method: 'SELLER_DELIVERY' }], fulfillmentMode: 'multiple_sellers' });
+  const requestBody = (latitude: number | null = 50.6199, longitude: number | null = 26.2516) => ({ categoryId, title: `Географія ${suffix}`, description: '', quantity: 5, unit: 'kg', currency: 'UAH', geoArea: 'Рівне', settlementCode: rivne, latitude, longitude, ...(latitude !== null && longitude !== null ? { publicLocation: { latitude, longitude, settlementCode: rivne, confirmCity: true } } : {}), mapLocationMode: 'pin', countryCode: 'UA', deliveryOptions: [{ method: 'SELLER_DELIVERY', useListingPoint: true }], fulfillmentMode: 'multiple_sellers' });
 
   describe('delivery geography at API and matching boundaries (real PostgreSQL)', () => {
     beforeAll(async () => {
@@ -65,7 +65,7 @@ if (process.env.DATABASE_URL) {
       expect(edit.status).toBe(400);
       expect((await pool.query('SELECT latitude, longitude, settlement_code, updated_at FROM buy_requests WHERE id=$1', [id])).rows[0]).toEqual(before);
 
-      await pool.query('UPDATE buy_requests SET latitude=0, longitude=0 WHERE id=$1', [id]);
+      await pool.query('UPDATE buy_requests SET latitude=0, longitude=0, public_location=NULL, public_settlement_code=NULL, public_settlement_name=NULL, public_settlement_confirmation=NULL WHERE id=$1', [id]);
       await pool.query('DELETE FROM notifications WHERE demand_subscription_id=$1 AND buy_request_id=$2', [subscriptionId, id]);
       await notifyDemandSubscriptions(pool, id);
       expect(await notificationCount()).toBe(0);
@@ -84,7 +84,7 @@ if (process.env.DATABASE_URL) {
       expect(postalSubscription.status, JSON.stringify(postalSubscription.body)).toBe(201);
       const postalSubscriptionId = postalSubscription.body.subscription.id;
       const postalCount = async () => Number((await pool.query('SELECT count(*)::int AS count FROM notifications WHERE demand_subscription_id=$1', [postalSubscriptionId])).rows[0].count);
-      const postalRequest = await buyer.post('/api/buy-requests').send({ ...requestBody(null, null), mapLocationMode: 'profile', deliveryOptions: [{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }] });
+      const postalRequest = await buyer.post('/api/buy-requests').send({ ...requestBody(null, null), mapLocationMode: 'profile', publicLocation: { latitude: 50.6199, longitude: 26.2516, settlementCode: rivne, confirmCity: true }, deliveryOptions: [{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }] });
       expect(postalRequest.status, JSON.stringify(postalRequest.body)).toBe(201);
       expect(await postalCount()).toBe(1);
 

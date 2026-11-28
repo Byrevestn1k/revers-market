@@ -14,11 +14,46 @@ export type DeliveryOption = {
   regions?: string[];
   nationwide?: boolean;
   place?: DeliveryPlace;
+  useListingPoint?: boolean;
   postalOperators?: typeof POSTAL_OPERATORS[number][];
 };
 export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: MapPoint | null; precision?: 'exact'; confirmCity?: boolean; verifiedPoint?: boolean };
 export type DeliveryParty = { options: DeliveryOption[] | null; place: DeliveryPlace };
 export type DeliveryMatch = { status: DeliveryStatus; methods: DeliveryMethod[] };
+
+// New listings always use their own public point. A supplied delivery centre
+// is not retained as a second active location.
+export function newListingDeliveryOptions(options: DeliveryOption[] | undefined): DeliveryOption[] | undefined {
+  return options?.map(option => {
+    if (option.method !== 'SELF_PICKUP' && option.method !== 'SELLER_DELIVERY') return option;
+    const { place: _place, ...terms } = option;
+    return { ...terms, useListingPoint: true };
+  });
+}
+
+// A legacy centre can only be retired in an explicit geographic update.
+export function validListingPointTransition(previous: DeliveryOption[] | null, next: DeliveryOption[] | undefined, input: Record<string, unknown>, current: { latitude: number | null; longitude: number | null; settlementCode: string | null }): boolean {
+  if (input.confirmListingPoint !== undefined && input.confirmListingPoint !== true) return false;
+  const old = previous ?? [];
+  const point = input.publicLocation as { latitude?: number; longitude?: number; settlementCode?: string } | null | undefined;
+  const moving = Boolean(point && (point.latitude !== current.latitude || point.longitude !== current.longitude || point.settlementCode !== current.settlementCode));
+  if (!next) return input.confirmListingPoint === undefined && !(moving && old.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint));
+  if (next.some(option => old.find(item => item.method === option.method)?.useListingPoint && !option.useListingPoint)) return false;
+  const switching = next.filter(option => option.useListingPoint && !old.find(item => item.method === option.method)?.useListingPoint);
+  if (!switching.length) return input.confirmListingPoint === undefined && !(moving && old.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint));
+  if (input.confirmListingPoint !== true || !input.publicLocation || typeof input.publicLocation !== 'object') return false;
+  const location = input.publicLocation as { latitude: number; longitude: number; settlementCode: string };
+  const pointChanged = location.latitude !== current.latitude || location.longitude !== current.longitude || location.settlementCode !== current.settlementCode;
+  const termsChanged = switching.some(option => {
+    const before = old.find(item => item.method === option.method);
+    return before && (option.radiusKm !== before.radiusKm || option.region !== before.region || !isDeepStrictEqual(option.regions, before.regions));
+  });
+  if (!pointChanged && !termsChanged) return false;
+  return switching.every(option => {
+    const before = old.find(item => item.method === option.method);
+    return !before?.place || isDeepStrictEqual(before.place, option.place);
+  });
+}
 
 // Unchanged legacy postal terms remain editable; new postal terms need an
 // explicit operator. A missing legacy value never means all operators.
@@ -62,7 +97,8 @@ export function validateDeliveryOptions(value: unknown, role: 'buyer' | 'seller'
       : item.method === 'SELLER_DELIVERY' && role === 'seller' ? ['method', 'radiusKm', 'regions', 'place']
       : item.method === 'POSTAL_DELIVERY' && role === 'seller' ? ['method', 'nationwide', 'regions', 'postalOperators']
       : item.method === 'POSTAL_DELIVERY' ? ['method', 'postalOperators'] : item.method === 'SELLER_DELIVERY' && role === 'buyer' ? ['method', 'place'] : ['method'];
-    if (Object.keys(item).some(key => !allowed.includes(key))) return false;
+    if (Object.keys(item).some(key => ![...allowed, 'useListingPoint'].includes(key))) return false;
+    if (item.useListingPoint !== undefined && (item.useListingPoint !== true || !['SELF_PICKUP', 'SELLER_DELIVERY'].includes(item.method))) return false;
     // A zero-radius public point cannot prove that two private locations are
     // identical. New radius rules therefore start at one kilometre; existing
     // zero-radius records remain readable and are handled conservatively below.
@@ -129,7 +165,7 @@ export function matchDelivery(buyer: DeliveryParty, seller: DeliveryParty): Deli
     if (buyerOption.method === 'FLEXIBLE') continue;
     const sellerOption = seller.options.find(option => option.method === buyerOption.method);
     if (!sellerOption) continue;
-    const result = compatible(buyerOption.method, buyerOption, sellerOption, buyerOption.place ?? buyer.place, sellerOption.place ?? seller.place);
+    const result = compatible(buyerOption.method, buyerOption, sellerOption, buyerOption.useListingPoint ? buyer.place : buyerOption.place ?? buyer.place, sellerOption.useListingPoint ? seller.place : sellerOption.place ?? seller.place);
     if (result === 'EXACT_MATCH') exact.push(buyerOption.method);
     if (result === 'UNKNOWN') unknown = true;
   }

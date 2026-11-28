@@ -13,7 +13,7 @@ import { listingPublicLocationSql } from './request-public-location.js'
 import { ExternalUrlPhotoStorage, type PhotoStorage, type StoredPhoto } from './photo-storage.js'
 import { validateProductInput, type ProductInput, type ProductStatus } from './product-validation.js'
 import { verifiedDeliveryOptions, verifiedInputPoint } from './delivery-geography.js'
-import { postalTermsDefined, type DeliveryOption } from './delivery-compatibility.js'
+import { postalTermsDefined, newListingDeliveryOptions, validListingPointTransition, type DeliveryOption } from './delivery-compatibility.js'
 import { assessCategory } from './category-recommendation.js'
 import { categoryDuplicates } from './category-duplicates.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -145,6 +145,7 @@ export const createProduct = async (user: AuthUser, input: Record<string, unknow
     if (!(await categoryExists(pool, input.categoryId as string))) return { status: 400, body: { error: 'CATEGORY_NOT_AVAILABLE', message: 'Категорія недоступна' } }
     if (!await validateAttributes(input.categoryId as string, input.attributes === undefined ? {} : input.attributes)) return invalid(['attributes'])
     const assessment = await assessCategory({ title: String(input.title), description: String(input.description ?? ''), categoryId: String(input.categoryId), unit: String(input.unit) })
+    input = { ...input, ...(input.deliveryOptions !== undefined ? { deliveryOptions: newListingDeliveryOptions(input.deliveryOptions as DeliveryOption[]) } : {}) }
     const product = input as unknown as ProductInput
     const client = await pool.connect()
     const storedPhotos: StoredPhoto[] = []
@@ -270,8 +271,9 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
     let categoryWarning: Awaited<ReturnType<typeof assessCategory>> | null = null
     try {
         await client.query('BEGIN')
-        const owner = await client.query('SELECT category_id, title, description, attributes, unit, status, quantity, reserved_quantity, delivery_mode, delivery_options, settlement_code, geo_zone, latitude, longitude, COALESCE(round($3::numeric, 3), quantity) > reserved_quantity AS has_available_quantity FROM products WHERE id = $1 AND owner_id = $2 FOR UPDATE', [id, user.id, input.quantity ?? null])
+        const owner = await client.query('SELECT category_id, title, description, attributes, unit, status, quantity, reserved_quantity, delivery_mode, delivery_options, ST_Y(public_location::geometry)::float8 AS transition_lat, ST_X(public_location::geometry)::float8 AS transition_lon, public_settlement_code AS transition_code, settlement_code, geo_zone, latitude, longitude, COALESCE(round($3::numeric, 3), quantity) > reserved_quantity AS has_available_quantity FROM products WHERE id = $1 AND owner_id = $2 FOR UPDATE', [id, user.id, input.quantity ?? null])
         if (!owner.rowCount) { await client.query('ROLLBACK'); return { status: 404, body: { error: 'PRODUCT_NOT_FOUND' } } }
+        if (!validListingPointTransition(owner.rows[0].delivery_options, input.deliveryOptions as DeliveryOption[] | undefined, input, { latitude: owner.rows[0].transition_lat, longitude: owner.rows[0].transition_lon, settlementCode: owner.rows[0].transition_code })) { await client.query('ROLLBACK'); return invalid(['confirmListingPoint']) }
         if (input.unit !== undefined && input.unit !== owner.rows[0].unit && Number(owner.rows[0].reserved_quantity) > 0) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'PRODUCT_UNIT_RESERVED', message: 'Неможливо змінити одиницю виміру, поки товар зарезервовано в угодах.' } } }
         if (input.quantity !== undefined && Math.round(Number(input.quantity) * 1000) < Math.round(Number(owner.rows[0].reserved_quantity) * 1000)) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'PRODUCT_QUANTITY_RESERVED' } } }
         if (input.deliveryOptions !== undefined && !postalTermsDefined(input.deliveryOptions as DeliveryOption[], owner.rows[0].delivery_options)) { await client.query('ROLLBACK'); return invalid(['deliveryOptions']) }
