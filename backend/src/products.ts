@@ -13,7 +13,7 @@ import { listingPublicLocationSql } from './request-public-location.js'
 import { ExternalUrlPhotoStorage, type PhotoStorage, type StoredPhoto } from './photo-storage.js'
 import { validateProductInput, type ProductInput, type ProductStatus } from './product-validation.js'
 import { verifiedDeliveryOptions, verifiedInputPoint } from './delivery-geography.js'
-import { postalTermsDefined, newListingDeliveryOptions, validListingPointTransition, type DeliveryOption } from './delivery-compatibility.js'
+import { postalTermsDefined, newListingDeliveryOptions, validListingPointTransition, publicDeliveryOptions, type DeliveryOption } from './delivery-compatibility.js'
 import { assessCategory } from './category-recommendation.js'
 import { categoryDuplicates } from './category-duplicates.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -52,7 +52,7 @@ export const toProductDto = (row: ProductWithPhotos, includeAddress = false) => 
     unit: row.unit,
     price: { amount: Number(row.price), currency: row.currency },
     deliveryMode: row.delivery_mode,
-    deliveryOptions: row.delivery_options,
+    deliveryOptions: publicDeliveryOptions(row.delivery_options),
     geoZone: row.geo_zone ?? '',
     ...(includeAddress ? { deliveryGeoZone: row.delivery_geo_zone, deliverySettlement: getSettlement(row.delivery_settlement_code) } : {}),
     settlement: getSettlement(row.settlement_code),
@@ -315,7 +315,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
             ? await categoryDuplicates(client, 'product', user.id, String(input.title ?? previousProduct.title), String(input.description ?? previousProduct.description), String(input.categoryId ?? previousProduct.category_id), id) : null
         if (duplicates?.massAbuse) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'CATEGORY_DUPLICATE_ABUSE', message: 'Однакове оголошення вже розміщено в кількох категоріях.', duplicate: duplicates.notice } } }
         if (Array.isArray(input.deliveryOptions)) {
-            const archived = ((owner.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method))
+            const archived = ((owner.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method && isDeepStrictEqual(next.place, option.place)))
             if (archived.length) await client.query("UPDATE products SET delivery_location_archive = delivery_location_archive || $2::jsonb WHERE id = $1", [id, JSON.stringify(archived)])
         }
         if (entries.length) {

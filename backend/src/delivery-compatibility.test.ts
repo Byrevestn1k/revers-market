@@ -57,6 +57,21 @@ describe('delivery compatibility', () => {
     expect(validListingPointTransition(switched, switched, { price: 20 }, current)).toBe(true);
   });
 
+  it('rejects unconfirmed legacy radius and centre changes', () => {
+    const old: DeliveryOption[] = [{ method: 'SELF_PICKUP', radiusKm: 5, place: rivne }];
+    const current = { latitude: 50.62, longitude: 26.25, settlementCode: rivne.settlementCode };
+    expect(validListingPointTransition(old, [{ ...old[0], radiusKm: 10 }], {}, current)).toBe(false);
+    expect(validListingPointTransition(old, [{ ...old[0], place: lutsk }], {}, current)).toBe(false);
+    expect(validListingPointTransition(old, old, { price: 12 }, current)).toBe(true);
+  });
+
+  it('accepts an offer using the public terms of a transitioned product', () => {
+    const stored: DeliveryOption = { method: 'SELLER_DELIVERY', radiusKm: 10, place: lutsk, useListingPoint: true };
+    const offered: DeliveryOption = { method: 'SELLER_DELIVERY', radiusKm: 10, useListingPoint: true };
+    expect(productSupportsOption(stored, offered)).toBe(true);
+    expect(productSupportsOption(stored, { ...offered, radiusKm: 20 })).toBe(false);
+  });
+
   it('requires confirmation before disabling a legacy delivery centre', () => {
     const old: DeliveryOption[] = [{ method: 'SELF_PICKUP', place: rivne }];
     const next: DeliveryOption[] = [{ method: 'POSTAL_DELIVERY', nationwide: true, postalOperators: ['NOVA_POSHTA'] }];

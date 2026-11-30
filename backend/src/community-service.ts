@@ -4,6 +4,7 @@ import type { AuthUser } from './auth.js'
 import { pool } from './db/client.js'
 import { requestPublicLocationSql } from './request-public-location.js'
 import { getSettlement, resolvePublicSettlement } from './settlements.js'
+import { publicDeliveryOptions } from './delivery-compatibility.js'
 
 type Queryable = Pick<PoolClient, 'query'>
 export type NotificationContext = 'buying' | 'selling'
@@ -66,7 +67,7 @@ export const listNotifications = async (user: AuthUser, params: { context?: unkn
         if (!row.buyRequestPreview) return row
         const { settlementCode, countryCode, geoArea, ...preview } = row.buyRequestPreview
         const settlement = getSettlement(settlementCode) ?? (settlementCode == null ? resolvePublicSettlement(geoArea, countryCode) : null)
-        return { ...row, buyRequestPreview: { ...preview, publicPlace: settlement ? `${settlement.name}, ${settlement.region}` : geoArea || 'Не вказано' } }
+        return { ...row, buyRequestPreview: { ...preview, deliveryOptions: publicDeliveryOptions(preview.deliveryOptions), publicPlace: settlement ? `${settlement.name}, ${settlement.region}` : geoArea || 'Не вказано' } }
     })
     return { status: 200, body: { notifications, unreadCounts: unreadResult.rows[0], nextCursor } }
 }

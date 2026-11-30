@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { AuthUser } from './auth.js'
 import { pool } from './db/client.js'
 import { audit, createNotification, usersAreBlocked } from './community-service.js'
+import { publicDeliveryOptions } from './delivery-compatibility.js'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 const messages: Record<string, string> = {
@@ -13,7 +14,7 @@ const messages: Record<string, string> = {
 }
 const error = (status: number, code: string) => ({ status, body: { error: code, ...(messages[code] ? { message: messages[code] } : {}) } })
 const remaining = (p: any) => (Math.round(Number(p.quantity) * 1000) - Math.round(Number(p.reserved_quantity) * 1000)) / 1000
-const visibleDelivery = (p: any) => p.delivery_options ?? (p.delivery_mode === 'pickup' ? [{ method: 'SELF_PICKUP' }] : p.delivery_mode === 'seller_delivery' ? [{ method: 'SELLER_DELIVERY' }] : p.delivery_mode === 'flexible' ? [{ method: 'FLEXIBLE' }] : [])
+const visibleDelivery = (p: any) => publicDeliveryOptions(p.delivery_options) ?? (p.delivery_mode === 'pickup' ? [{ method: 'SELF_PICKUP' }] : p.delivery_mode === 'seller_delivery' ? [{ method: 'SELLER_DELIVERY' }] : p.delivery_mode === 'flexible' ? [{ method: 'FLEXIBLE' }] : [])
 const dto = (row: any) => ({ id: row.id, createdBy: row.created_by, parentId: row.parent_id, price: Number(row.unit_price), currency: row.product_terms.currency, unit: row.product_terms.unit, quantity: Number(row.quantity), delivery: row.delivery, postalOperator: row.postal_operator, deliveryPrice: Number(row.delivery_price), comment: row.comment, status: row.status, createdAt: row.created_at, orderId: row.order_id })
 const terms = (p: any) => ({ title: p.title, description: p.description, attributes: p.attributes ?? {}, price: Number(p.price), currency: p.currency, unit: p.unit, deliveryOptions: p.delivery_options, deliveryMode: p.delivery_mode })
 const token = (value: any) => createHash('sha256').update(JSON.stringify([value.title, value.description, value.attributes, value.price, value.currency, value.unit, value.deliveryOptions, value.deliveryMode])).digest('hex')

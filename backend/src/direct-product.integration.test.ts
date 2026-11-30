@@ -32,7 +32,7 @@ if (process.env.DATABASE_URL) {
             expect(c.status).toBe(201)
             return { productId: p.body.product.id, conversationId: c.body.conversation.id }
         }
-        const expected = { expectedCurrency: 'UAH', expectedUnit: 'kg', expectedProductPrice: 20, expectedDeliveryOptions: [{ method: 'SELF_PICKUP' }] }
+        const expected = { expectedCurrency: 'UAH', expectedUnit: 'kg', expectedProductPrice: 20, expectedDeliveryOptions: [{ method: 'SELF_PICKUP', useListingPoint: true }] }
         const propose = async (conversationId: string, overrides: Record<string, unknown> = {}) => {
             const context = (await buyer.get(`/api/conversations/${conversationId}/direct-proposals`)).body.context
             return buyer.post(`/api/conversations/${conversationId}/direct-proposals`).send({ action: 'propose', requestKey: randomUUID(), parentId: null, price: 19, quantity: 5, delivery: 'SELF_PICKUP', postalOperator: null, deliveryPrice: 0, ...expected, expectedTermsToken: context.termsToken, ...overrides })

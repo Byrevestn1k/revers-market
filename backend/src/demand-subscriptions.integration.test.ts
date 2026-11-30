@@ -107,7 +107,7 @@ if (process.env.DATABASE_URL) {
     it('matches a leaf and its parent with an optional public region and canonical destination, without private location', async () => {
       await subscribe(seller, { region: rivne.region });
       await subscribe(other, { categoryId: parentId });
-      const id = await createRequest();
+      const id = await createRequest({ publicLocation: { latitude: 50.62, longitude: 26.25, settlementCode: rivne.code, confirmCity: true } });
       for (const agent of [seller, other]) {
         const result = await notifications(agent);
         expect(result.notifications).toHaveLength(1);
@@ -124,7 +124,7 @@ if (process.env.DATABASE_URL) {
 
     it('does not create extra demand notifications when listing statuses change', async () => {
       await subscribe();
-      const requestId = await createRequest();
+      const requestId = await createRequest({ publicLocation: { latitude: 50.62, longitude: 26.25, settlementCode: rivne.code, confirmCity: true } });
       const initial = (await notifications()).notifications;
       expect(initial).toHaveLength(1);
       expect(initial[0].buyRequestId).toBe(requestId);

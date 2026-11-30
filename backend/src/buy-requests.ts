@@ -19,7 +19,7 @@ import { listingSearchColumns, smartSearchSql } from './smart-search.js'
 import { notifyDemandSubscriptions } from './demand-subscriptions.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ExternalUrlPhotoStorage, type PhotoUpload, type StoredPhoto } from './photo-storage.js'
-import { matchDelivery, postalTermsDefined, productSupportsOption, validListingPointTransition, newListingDeliveryOptions, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js'
+import { matchDelivery, postalTermsDefined, productSupportsOption, publicDeliveryOptions, validListingPointTransition, newListingDeliveryOptions, type DeliveryOption, type DeliveryPlace } from './delivery-compatibility.js'
 import { verifiedDeliveryOptions, verifiedDeliveryPlace, verifiedInputPoint, verifiedOptionsForMatching } from './delivery-geography.js'
 import { isDeepStrictEqual } from 'node:util'
 import { validateAttributes } from './category-attributes.js'
@@ -227,7 +227,7 @@ const requestDto = (row: BuyRequestRow, includeAddress = false) => ({
     price: { min: number(row.min_unit_price), max: number(row.max_unit_price), currency: row.currency },
     delivery: { required: row.delivery_required, preferred: row.preferred_delivery, address: includeAddress ? row.delivery_address : null },
     addressVisibility: row.address_visibility,
-    countryCode: row.public_settlement_code ? 'UA' : null, ...(includeAddress ? { deliveryCountryCode: row.country_code } : {}), receiptMethod: row.receipt_method, deliveryOptions: row.delivery_options,
+    countryCode: row.public_settlement_code ? 'UA' : null, ...(includeAddress ? { deliveryCountryCode: row.country_code } : {}), receiptMethod: row.receipt_method, deliveryOptions: publicDeliveryOptions(row.delivery_options),
     mapLocationMode: row.map_location_mode,
     ...(includeAddress ? { deliveryGeoArea: row.geo_area, deliverySettlement: getSettlement(row.settlement_code) } : {}),
     geoArea: row.public_geo_area ?? '', settlement: getSettlement(row.public_settlement_code), settlementConfirmation: row.public_confirmation, coordinates: row.public_latitude == null || row.public_longitude == null ? null : { latitude: Number(row.public_latitude), longitude: Number(row.public_longitude) }, deadline: row.deadline?.toISOString() ?? null, status: row.status,
@@ -238,7 +238,7 @@ const deliveryPlace = (code: string | null, latitude: number | string | null, lo
     publicPoint: latitude === null || longitude === null ? null : { latitude: Number(latitude), longitude: Number(longitude) },
 })
 const publicDeliveryPlace = (code: string | null, lat: number | string | null, lon: number | string | null): DeliveryPlace => ({ ...deliveryPlace(code, lat, lon), precision: 'exact', verifiedPoint: Boolean(code && lat != null && lon != null) })
-const effectiveOfferOptions = (row: OfferRow): DeliveryOption[] | null => row.delivery_options?.map(option => {
+const effectiveOfferOptions = (row: OfferRow): DeliveryOption[] | null => row.delivery_options?.filter(option => !row.product_id || !row.product_delivery_options || row.product_delivery_options.some(item => item.method === option.method)).map(option => {
     const current = row.product_id ? row.product_delivery_options?.find(item => item.method === option.method) : null
     return current?.useListingPoint ? { ...option, useListingPoint: true } : option
 }) ?? null
@@ -246,9 +246,9 @@ const offerDto = async (row: OfferRow) => ({
     id: row.id, seller: { id: row.seller_id, username: row.seller_username, rating: row.seller_rating == null ? null : Number(row.seller_rating), avatarUrl: row.seller_avatar, completedDeals: row.seller_deals ?? 0 }, buyRequestId: row.buy_request_id, requestTitle: row.request_title, requestStatus: row.request_status,
     existingProduct: row.product_id ? { id: row.product_id, title: row.product_title } : null,
     title: row.title ?? row.product_title ?? row.request_title, description: row.description, characteristics: row.characteristics, attributes: row.attributes ?? {}, creationMode: row.creation_mode,
-    request: { title: row.request_title, description: row.request_description, attributes: row.request_attributes ?? {}, quantity: Number(row.request_quantity), unit: row.request_unit, minPrice: number(row.request_min_price), maxPrice: number(row.request_max_price), delivery: row.request_delivery, receiptMethod: row.request_receipt_method, deliveryOptions: row.request_delivery_options, category: { id: row.category_id, name: row.request_category_name, imageIndex: row.request_category_image_index, parentId: null } },
+    request: { title: row.request_title, description: row.request_description, attributes: row.request_attributes ?? {}, quantity: Number(row.request_quantity), unit: row.request_unit, minPrice: number(row.request_min_price), maxPrice: number(row.request_max_price), delivery: row.request_delivery, receiptMethod: row.request_receipt_method, deliveryOptions: publicDeliveryOptions(row.request_delivery_options), category: { id: row.category_id, name: row.request_category_name, imageIndex: row.request_category_image_index, parentId: null } },
     quantity: Number(row.offered_quantity), acceptedQuantity: Number(row.accepted_quantity), unit: row.unit,
-    price: { amount: Number(row.unit_price), currency: row.currency }, delivery: row.delivery, deliveryOptions: row.delivery_options, note: row.note,
+    price: { amount: Number(row.unit_price), currency: row.currency }, delivery: row.delivery, deliveryOptions: publicDeliveryOptions(row.delivery_options?.map(option => row.product_id && row.product_delivery_options && !row.product_delivery_options.some(item => item.method === option.method && !item.useListingPoint) && ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) ? { ...option, useListingPoint: true } : option) ?? null), note: row.note,
     deliveryCompatibility: matchDelivery(
         { options: await verifiedOptionsForMatching(row.request_delivery_options), place: row.request_delivery_options?.some(option => option.useListingPoint) ? publicDeliveryPlace(row.request_public_code, row.request_public_lat, row.request_public_lon) : await verifiedDeliveryPlace(deliveryPlace(row.request_settlement_code, row.request_latitude, row.request_longitude)) },
         { options: await verifiedOptionsForMatching(effectiveOfferOptions(row)), place: effectiveOfferOptions(row)?.some(option => option.useListingPoint) ? publicDeliveryPlace(row.product_public_code, row.product_public_lat, row.product_public_lon) : await verifiedDeliveryPlace(deliveryPlace(row.product_settlement_code, row.product_latitude, row.product_longitude)) },
@@ -465,7 +465,7 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if (input.quantity !== undefined && Number(input.quantity) < Number(current.rows[0].selected_quantity) + Number(current.rows[0].completed_quantity)) return { status: 409, body: { error: 'REQUEST_QUANTITY_BELOW_ALLOCATED' } }
     if (input.status !== undefined && !['cancelled', 'expired'].includes(String(input.status))) return { status: 409, body: { error: 'REQUEST_STATUS_MANAGED_BY_DEALS' } }
     if (Array.isArray(input.deliveryOptions)) {
-        const archived = ((current.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method));
+        const archived = ((current.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method && isDeepStrictEqual(next.place, option.place)));
         if (archived.length) await client.query("UPDATE buy_requests SET delivery_location_archive = delivery_location_archive || $2::jsonb WHERE id = $1", [id, JSON.stringify(archived)]);
     }
     const { idParam, ownerParam } = withOwnerConditions(values, id, user.id)
