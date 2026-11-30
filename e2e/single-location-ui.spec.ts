@@ -25,6 +25,11 @@ test('listing delivery choices keep one map at mobile and desktop widths', async
       if (await skip.isVisible()) await skip.click()
       const section = page.locator('[data-guide="listing-location"]')
       await expect(section.locator('.profile-point-picker')).toHaveCount(1, { timeout: 60000 })
+      const label = section.locator('strong')
+      await expect(label).toBeVisible()
+      const bounds = (await label.boundingBox())!
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1)
       if (await skip.isVisible()) await skip.click()
       for (const name of ['Самовивіз', 'Доставка продавцем', 'Поштова доставка']) {
         const checkbox = page.getByRole('checkbox', { name, exact: true })

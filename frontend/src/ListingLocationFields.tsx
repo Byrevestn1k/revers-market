@@ -9,9 +9,9 @@ import { findSettlements, hereRequest, matchesSettlement, settlementType } from 
 type ProfileLocation = { location?: string | null; settlement?: AddressValue['settlement']; addressSettlement?: AddressValue['settlement']; addressCoordinates?: AddressValue['coordinates']; mapLocation?: { mode?: string; latitude?: number | null; longitude?: number | null } }
 
 export function listingLocationLabel(value: AddressValue): string {
-    const settlement = value.settlement
+    const settlement = value.publicSettlement ?? (!validCoordinates(value.coordinates) ? value.settlement : null)
     if (settlement) return [settlement.region, `${settlementType(settlement)} ${settlement.name}`].filter(Boolean).join(', ')
-    return value.city.trim()
+    return validCoordinates(value.coordinates) ? '' : value.city.trim()
 }
 
 export function LocationPrivacyControl() {
@@ -33,7 +33,7 @@ export default function ListingLocationFields({ value, onChange, request, error,
     const valueRef = useRef(value)
     valueRef.current = value
     const mode: ListingMapLocationMode = value.mapLocationMode ?? 'profile'
-    const displayLabel = mode === 'pin' && pinLabel ? pinLabel : listingLocationLabel(value)
+    const displayLabel = listingLocationLabel(value) || (validCoordinates(value.coordinates) ? pinLabel || 'вибрана точка на мапі' : '')
     const change = (next: AddressValue) => { onChange(next); setMessage('') }
     const applyProfileLocation = async () => {
         const current = ++profileLookup.current
@@ -88,7 +88,7 @@ export default function ListingLocationFields({ value, onChange, request, error,
         {mode === 'address' && <><p className="listing-location-note">Виберіть адресу для визначення точки. Текст адреси не показуватиметься в оголошенні.</p><AddressInput value={{ ...value, mapLocationMode: 'address' }} onChange={(next) => change({ ...next, mapLocationMode: 'address', publicSettlement: next.settlement ?? null, confirmPublicCity: false, publicLocationConfirmed: validCoordinates(next.coordinates) && Boolean(next.settlement) })} onBusyChange={setAddressBusy} name="address" /></>}
         <LocationPointPicker point={value.coordinates} onChange={setPoint} />
         <p className="listing-location-note">Підтвердьте населений пункт вибраного публічного орієнтира. Він не змінює адресу доставки.</p>
-        <SettlementPicker label="Публічний населений пункт" value={value.publicSettlement ?? null} onChange={publicSettlement => { pinLookup.current?.abort(); change({ ...value, publicSettlement, confirmPublicCity: false }) }} />
+        <SettlementPicker label="Публічний населений пункт" value={value.publicSettlement ?? null} onChange={publicSettlement => { pinLookup.current?.abort(); setPinLabel(''); change({ ...value, publicSettlement, confirmPublicCity: false }) }} />
         {value.publicSettlement && <label className="consent-row"><input type="checkbox" checked={value.confirmPublicCity === true} onChange={event => change({ ...value, confirmPublicCity: event.target.checked })} />Якщо автоматично визначити місто неможливо, я підтверджую його самостійно. Адміністративні межі при цьому не перевірені.</label>}
         {!hidePrivacy && <LocationPrivacyControl />}
         <p className="listing-location-note" role="status">{busy ? 'Завантажуємо місце профілю…' : validCoordinates(value.coordinates) ? '✓ Точку для мапи визначено' : 'Оберіть місце для мапи.'}</p>
