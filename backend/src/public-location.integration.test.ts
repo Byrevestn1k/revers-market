@@ -38,6 +38,20 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 const code = 'UA56060470010041018'
                 const buyerOptions = [{ method: 'SELF_PICKUP', radiusKm: 5, place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.6199, longitude: 26.2516 }, precision: 'exact' } }]
                 const sellerOptions = [{ method: 'SELF_PICKUP', place: { settlementCode: code, region: 'Рівненська область', publicPoint: { latitude: 50.62, longitude: 26.25 } } }]
+                const legacyOptions = [...buyerOptions, { method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }]
+                const removalRequest = (await pool.query("INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Legacy request removal',1,'kg','UAH','Рівне',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id", [buyer, category, JSON.stringify(legacyOptions), code])).rows[0].id
+                const removalPoint = { latitude: 50.6199, longitude: 26.2516, settlementCode: code, confirmCity: true }
+                const postal = [{ method: 'POSTAL_DELIVERY', postalOperators: ['NOVA_POSHTA'] }]
+                expect((await owner.patch(`/api/buy-requests/${removalRequest}`).send({ deliveryOptions: postal, publicLocation: removalPoint })).status).toBe(400)
+                const removed = await owner.patch(`/api/buy-requests/${removalRequest}`).send({ deliveryOptions: postal, publicLocation: removalPoint, confirmListingPoint: true })
+                expect(removed.status, JSON.stringify(removed.body)).toBe(200)
+                expect((await pool.query('SELECT delivery_location_archive FROM buy_requests WHERE id=$1', [removalRequest])).rows[0].delivery_location_archive).toEqual(buyerOptions)
+                const enabled = await owner.patch(`/api/buy-requests/${removalRequest}`).send({ deliveryOptions: [...postal, { method: 'SELF_PICKUP', radiusKm: 10, useListingPoint: true }] })
+                expect(enabled.status, JSON.stringify(enabled.body)).toBe(200)
+                const restored = (await pool.query('SELECT delivery_options,delivery_location_archive FROM buy_requests WHERE id=$1', [removalRequest])).rows[0]
+                expect(restored.delivery_options.find((option: {method:string}) => option.method === 'SELF_PICKUP').place).toBeUndefined()
+                expect(restored.delivery_location_archive).toEqual(buyerOptions)
+                expect(JSON.stringify((await request(app).get(`/api/buy-requests/${removalRequest}`)).body.buyRequest)).not.toContain('delivery_location_archive')
                 const listing = (await pool.query("INSERT INTO buy_requests (buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,latitude,longitude,settlement_code,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES ($1,$2,'Delivery isolation test',1,'kg','UAH','Рівне',50.6199,26.2516,$3,$4,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$3,'Рівне','polygon') RETURNING id", [buyer, category, code, JSON.stringify(buyerOptions)])).rows[0].id
                 await pool.query("INSERT INTO offers(buy_request_id,seller_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,1,'kg',10,'UAH','pickup',$3)", [listing, seller, JSON.stringify(sellerOptions)])
                 const offers = async () => (await owner.get(`/api/buy-requests/${listing}/offers`)).body.offers[0]
@@ -83,6 +97,19 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 const productOptions = [{ method: 'SELLER_DELIVERY', radiusKm: 5, place: oldPlace }]
                 const buyerOptions = [{ method: 'SELLER_DELIVERY', useListingPoint: true }]
                 const product = (await pool.query("INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,latitude,longitude,status,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Legacy delivery product',5,'kg',10,'UAH','seller_delivery','Здолбунів',50.5206,26.2425,'active',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id", [id(names[0]),category,JSON.stringify(productOptions),rivne])).rows[0].id
+                const legacyPickup = [{ method: 'SELF_PICKUP', place: oldPlace }, { method: 'POSTAL_DELIVERY', nationwide: true, postalOperators: ['NOVA_POSHTA'] }]
+                const removalProduct = (await pool.query("INSERT INTO products(owner_id,category_id,title,quantity,unit,price,currency,delivery_mode,geo_zone,status,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Legacy removal test',1,'kg',10,'UAH','pickup','Рівне','active',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id", [id(names[0]),category,JSON.stringify(legacyPickup),rivne])).rows[0].id
+                const removalPoint = { latitude: 50.6199, longitude: 26.2516, settlementCode: rivne, confirmCity: true }
+                const postalOnly = [legacyPickup[1]]
+                expect((await sellerAgent.patch(`/api/products/${removalProduct}`).send({ deliveryMode: 'carrier', deliveryOptions: postalOnly, publicLocation: removalPoint })).status).toBe(400)
+                const remove = await sellerAgent.patch(`/api/products/${removalProduct}`).send({ deliveryMode: 'carrier', deliveryOptions: postalOnly, publicLocation: removalPoint, confirmListingPoint: true })
+                expect(remove.status, JSON.stringify(remove.body)).toBe(200)
+                expect((await pool.query('SELECT delivery_location_archive FROM products WHERE id=$1', [removalProduct])).rows[0].delivery_location_archive).toEqual([legacyPickup[0]])
+                const restore = await sellerAgent.patch(`/api/products/${removalProduct}`).send({ deliveryMode: 'pickup', deliveryOptions: [...postalOnly, { method: 'SELF_PICKUP', useListingPoint: true }] })
+                expect(restore.status, JSON.stringify(restore.body)).toBe(200)
+                const restored = (await pool.query('SELECT delivery_options,delivery_location_archive FROM products WHERE id=$1', [removalProduct])).rows[0]
+                expect(restored.delivery_options.find((option: {method:string}) => option.method === 'SELF_PICKUP').place).toBeUndefined()
+                expect(restored.delivery_location_archive).toEqual([legacyPickup[0]])
                 const listing = (await pool.query("INSERT INTO buy_requests(buyer_id,category_id,title,requested_quantity,unit,currency,geo_area,delivery_options,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) VALUES($1,$2,'Product matching request',1,'kg','UAH','Рівне',$3,ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner') RETURNING id",[id(names[1]),category,JSON.stringify(buyerOptions),rivne])).rows[0].id
                 const offer = (await pool.query("INSERT INTO offers(buy_request_id,seller_id,product_id,offered_quantity,unit,unit_price,currency,delivery,delivery_options) VALUES($1,$2,$3,1,'kg',10,'UAH','delivery',$4) RETURNING id",[listing,id(names[0]),product,JSON.stringify(productOptions)])).rows[0].id
                 const order = (await pool.query("INSERT INTO orders(buy_request_id,buyer_id,seller_id,offer_id,currency,subtotal,conditions_snapshot) VALUES($1,$2,$3,$4,'UAH',10,$5) RETURNING id",[listing,id(names[1]),id(names[0]),offer,JSON.stringify({ delivery: productOptions })])).rows[0].id
@@ -105,6 +132,19 @@ if (process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname === '
                 expect(offerList.find((item: { id: string }) => item.id === newOffer).deliveryCompatibility.status).toBe('EXACT_MATCH')
                 const stored = (await pool.query('SELECT latitude::float8,longitude::float8,delivery_options FROM products WHERE id=$1',[product])).rows[0]
                 expect(stored).toEqual({ latitude: 50.5206, longitude: 26.2425, delivery_options: newOptions })
+                const postal = [{ method: 'POSTAL_DELIVERY', nationwide: true, postalOperators: ['NOVA_POSHTA'] }]
+                const disable = await sellerAgent.patch(`/api/products/${product}`).send({ deliveryMode: 'carrier', deliveryOptions: postal })
+                expect(disable.status, JSON.stringify(disable.body)).toBe(200)
+                const archived = (await pool.query('SELECT delivery_location_archive FROM products WHERE id=$1', [product])).rows[0].delivery_location_archive
+                expect(archived).toEqual(newOptions)
+                const reenable = await sellerAgent.patch(`/api/products/${product}`).send({ deliveryMode: 'seller_delivery', deliveryOptions: [{ method: 'SELLER_DELIVERY', radiusKm: 5, useListingPoint: true }] })
+                expect(reenable.status, JSON.stringify(reenable.body)).toBe(200)
+                const afterArchive = (await pool.query('SELECT delivery_location_archive, delivery_options FROM products WHERE id=$1', [product])).rows[0]
+                expect(afterArchive.delivery_location_archive).toEqual(archived)
+                expect(afterArchive.delivery_options[0].place).toBeUndefined()
+                const publicProduct = (await request(app).get(`/api/products/${product}`)).body.product
+                expect(JSON.stringify(publicProduct)).not.toContain('delivery_location_archive')
+                expect(JSON.stringify(publicProduct)).not.toContain('50.5206')
                 expect((await pool.query('SELECT to_jsonb(o) AS value FROM orders o WHERE id=$1',[order])).rows[0].value).toEqual(beforeDeal)
                 expect((await pool.query('SELECT count(*)::int AS count FROM orders WHERE buy_request_id=$1',[listing])).rows[0].count).toBe(1)
                 await pool.query('DELETE FROM orders WHERE id=$1',[order])

@@ -7,7 +7,7 @@ import { useRef } from 'react';
 export type DeliveryMethod = 'SELF_PICKUP' | 'SELLER_DELIVERY' | 'POSTAL_DELIVERY' | 'FLEXIBLE';
 export type DeliveryPlace = { settlementCode: string | null; region: string | null; publicPoint: { latitude: number; longitude: number } | null; precision?: 'exact'; confirmCity?: boolean };
 export type PostalOperator = 'NOVA_POSHTA' | 'UKRPOSHTA';
-export type DeliveryOption = { method: DeliveryMethod; radiusKm?: number; region?: string; regions?: string[]; nationwide?: boolean; place?: DeliveryPlace; postalOperators?: PostalOperator[] };
+export type DeliveryOption = { method: DeliveryMethod; radiusKm?: number; region?: string; regions?: string[]; nationwide?: boolean; place?: DeliveryPlace; useListingPoint?: boolean; postalOperators?: PostalOperator[] };
 const postalOperators: Record<PostalOperator, string> = { NOVA_POSHTA: 'Нова пошта', UKRPOSHTA: 'Укрпошта' };
 const labels: Record<DeliveryMethod, string> = { SELF_PICKUP: 'Самовивіз', SELLER_DELIVERY: 'Доставка продавцем', POSTAL_DELIVERY: 'Поштова доставка', FLEXIBLE: 'Можна домовитися' };
 const explanations: Record<'buyer' | 'seller', Record<DeliveryMethod, string>> = {

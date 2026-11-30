@@ -314,6 +314,10 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
         const duplicates = (input.status ?? previousProduct.status) === 'active' && ['categoryId', 'title', 'description', 'status'].some(key => key in input)
             ? await categoryDuplicates(client, 'product', user.id, String(input.title ?? previousProduct.title), String(input.description ?? previousProduct.description), String(input.categoryId ?? previousProduct.category_id), id) : null
         if (duplicates?.massAbuse) { await client.query('ROLLBACK'); return { status: 409, body: { error: 'CATEGORY_DUPLICATE_ABUSE', message: 'Однакове оголошення вже розміщено в кількох категоріях.', duplicate: duplicates.notice } } }
+        if (Array.isArray(input.deliveryOptions)) {
+            const archived = ((owner.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method))
+            if (archived.length) await client.query("UPDATE products SET delivery_location_archive = delivery_location_archive || $2::jsonb WHERE id = $1", [id, JSON.stringify(archived)])
+        }
         if (entries.length) {
             const values = entries.map(([key, value]) => key === 'deliveryOptions' || key === 'attributes' ? JSON.stringify(value) : value)
             const assignments = entries.map(([key], index) => `${allowed[key]} = $${index + 1}`)

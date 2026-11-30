@@ -464,6 +464,10 @@ export const updateBuyRequest = async (user: AuthUser, id: string, input: Record
     if ((hasOffers || hasDeals) && Object.keys(normalizedInput).some((key) => key in allowed && immutableAfterOffers.includes(key))) return { status: 409, body: { error: 'REQUEST_TERMS_LOCKED' } }
     if (input.quantity !== undefined && Number(input.quantity) < Number(current.rows[0].selected_quantity) + Number(current.rows[0].completed_quantity)) return { status: 409, body: { error: 'REQUEST_QUANTITY_BELOW_ALLOCATED' } }
     if (input.status !== undefined && !['cancelled', 'expired'].includes(String(input.status))) return { status: 409, body: { error: 'REQUEST_STATUS_MANAGED_BY_DEALS' } }
+    if (Array.isArray(input.deliveryOptions)) {
+        const archived = ((current.rows[0].delivery_options ?? []) as DeliveryOption[]).filter(option => option.place && !(input.deliveryOptions as DeliveryOption[]).some(next => next.method === option.method));
+        if (archived.length) await client.query("UPDATE buy_requests SET delivery_location_archive = delivery_location_archive || $2::jsonb WHERE id = $1", [id, JSON.stringify(archived)]);
+    }
     const { idParam, ownerParam } = withOwnerConditions(values, id, user.id)
     // Revoking disclosure must remain possible after the request has closed.
     const privacyOnlyRevoke = input.publicLocation === null && Object.keys(input).every(key => key === 'publicLocation')

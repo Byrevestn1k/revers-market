@@ -368,7 +368,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             const params = new URLSearchParams({ latitude: String(origin.latitude), longitude: String(origin.longitude), radiusKm: String(activeRadius), zoom: String(zoom), showProducts: String(showProducts), showBuyRequests: String(showBuyRequests) })
             if (searchScope === 'nearby') params.set('nearby', 'true')
             const initialSearch = focusRevision === 0 && (!restored || searchRevision > 0)
-            if (!initialSearch && searchScope !== 'nearby') for (const key of ['south', 'north', 'west', 'east'] as const) params.set(key, String(viewport[key]))
+            if (viewport && !initialSearch && searchScope !== 'nearby') for (const key of ['south', 'north', 'west', 'east'] as const) params.set(key, String(viewport[key]))
             if (searchScope === 'country') params.set('nationwide', 'true')
             const requestedGeoLevel = searchScope === 'country' && initialSearch ? 'region' : geoLevel
             if (requestedGeoLevel) params.set('geoLevel', requestedGeoLevel)
@@ -748,6 +748,16 @@ function useListingCategory(initialCategory: string, initialAttributes: Record<s
     return { categoryId, attributes, setAttributes, changeCategory }
 }
 
+const sameListingPoint = (point: { latitude: number; longitude: number; settlementCode: string } | null, coordinates: { latitude: number; longitude: number } | null | undefined, code: string | undefined) => point ? Boolean(coordinates && point.latitude === coordinates.latitude && point.longitude === coordinates.longitude && point.settlementCode === code) : !coordinates || !code
+const deliveryGeographyChanged = (old: DeliveryOption[], next: DeliveryOption[]) => next.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !old.some(before => before.method === option.method)) || old.some(before => {
+    if (before.useListingPoint || !['SELF_PICKUP', 'SELLER_DELIVERY'].includes(before.method)) return false
+    const after = next.find(option => option.method === before.method)
+    return !after || after.radiusKm !== before.radiusKm || after.region !== before.region || JSON.stringify(after.regions) !== JSON.stringify(before.regions)
+})
+const markNewDeliveryOptions = (old: DeliveryOption[], next: DeliveryOption[]) => next.map(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !old.some(before => before.method === option.method) ? { ...option, place: undefined, useListingPoint: true as const } : option)
+const transitionDeliveryOptions = (options: DeliveryOption[]) => options.map(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) ? { ...option, useListingPoint: true as const } : option)
+const transitionWarning = 'Після збереження зона доставки використовуватиме точку оголошення. Попередній центр перестане використовуватися для нових перевірок. Продовжити?'
+
 function ProductEditor({ categories, product, onSaved, onCancel }: { categories: Category[]; product?: Product; onSaved: (location?: AddressValue, published?: boolean) => void; onCancel: () => void }) {
     const [duplicateNotice, setDuplicateNotice] = useState<{ message: string; existing: { id: string }[] } | null>(null)
     const [title, setTitle] = useState(product?.title ?? '')
@@ -773,16 +783,22 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
         const publishing = (!product && !savingDraft) || (product?.status === 'draft' && status === 'active')
         if ((publishing || location.publicLocationConfirmed) && !geography.publicLocation) { setErrors({ location: location.publicSettlement ? 'Оберіть і підтвердьте публічне місце.' : 'Оберіть населений пункт публічного орієнтира.' }); return }
         if (!product && !city) { setErrors({ location: 'Оберіть населений пункт.' }); return }
-        if (!product && !deliveryOptions.length) { setErrors({ deliveryOptions: 'Оберіть хоча б один спосіб отримання.' }); return }
+        if (!deliveryOptions.length) { setErrors({ deliveryOptions: 'Оберіть хоча б один спосіб отримання.' }); return }
         const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>
         const next = {
             categoryId, title: title.trim(), description: data.description, attributes, quantity: Number(data.quantity), unit: data.unit,
-            price: Number(data.price), currency: data.currency, deliveryMode: deliveryOptions[0] ? { SELF_PICKUP: 'pickup', SELLER_DELIVERY: 'seller_delivery', POSTAL_DELIVERY: 'carrier', FLEXIBLE: 'flexible' }[deliveryOptions[0].method] : product?.deliveryMode ?? 'pickup', deliveryOptions: deliveryOptions.length ? deliveryOptions : undefined, geoZone: city,
+            price: Number(data.price), currency: data.currency, deliveryMode: deliveryOptions[0] ? { SELF_PICKUP: 'pickup', SELLER_DELIVERY: 'seller_delivery', POSTAL_DELIVERY: 'carrier', FLEXIBLE: 'flexible' }[deliveryOptions[0].method] : product?.deliveryMode ?? 'pickup', deliveryOptions: deliveryOptions.length ? (product ? deliveryOptions : deliveryOptions.map(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY' ? { ...option, useListingPoint: true } : option)) : undefined, geoZone: city,
             ...geography, status: product ? status : savingDraft ? 'draft' : 'active',
             ...((photoChanged || !product) ? { photos: photos.filter(Boolean).map((photo) => ({ ...(photo.startsWith('data:') ? { dataUrl: photo } : { url: photo }), alt: title.trim() })) } : {}),
         }
-        const locationChanged = !product || JSON.stringify(next.publicLocation) !== JSON.stringify(product.coordinates && product.settlement ? { ...product.coordinates, settlementCode: product.settlement.code } : null)
-        const payload = !product ? next : {
+        const locationChanged = !product || !sameListingPoint(next.publicLocation, product.coordinates, product.settlement?.code)
+        const legacy = Boolean(product?.deliveryOptions?.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint))
+        const transition = Boolean(product && legacy && (locationChanged || deliveryGeographyChanged(product.deliveryOptions ?? [], deliveryOptions)))
+        if (transition && !geography.publicLocation) { setErrors({ location: 'Оберіть публічну точку для оновлення умов доставки.' }); return }
+        if (transition && !window.confirm(transitionWarning)) return
+        const nextDeliveryOptions = product ? markNewDeliveryOptions(product.deliveryOptions ?? [], deliveryOptions) : deliveryOptions
+        const payload: Record<string, unknown> = !product ? next : {
+            ...(transition ? { confirmListingPoint: true, publicLocation: geography.publicLocation, deliveryOptions: transitionDeliveryOptions(nextDeliveryOptions) } : {}),
             ...(next.categoryId !== product.category.id ? { categoryId: next.categoryId } : {}),
             ...(next.title !== product.title ? { title: next.title } : {}),
             ...(next.description !== product.description ? { description: next.description } : {}),
@@ -792,7 +808,7 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
             ...(next.price !== product.price.amount ? { price: next.price } : {}),
             ...(next.currency !== product.price.currency ? { currency: next.currency } : {}),
             ...(next.deliveryMode !== product.deliveryMode ? { deliveryMode: next.deliveryMode } : {}),
-            ...(deliveryOptions.length && JSON.stringify(deliveryOptions) !== JSON.stringify(product.deliveryOptions) ? { deliveryOptions } : {}),
+            ...(!transition && nextDeliveryOptions.length && JSON.stringify(nextDeliveryOptions) !== JSON.stringify(product.deliveryOptions) ? { deliveryOptions: nextDeliveryOptions } : {}),
             ...(locationChanged ? { publicLocation: geography.publicLocation } : {}),
             ...(next.status !== product.status ? { status: next.status } : {}),
             ...(photoChanged ? { photos: next.photos } : {}),
@@ -813,7 +829,7 @@ function ProductEditor({ categories, product, onSaved, onCancel }: { categories:
                 <div className="field-row"><label>Ціна за одиницю<input name="price" type="number" min="0" step=".01" defaultValue={product?.price.amount ?? 0} required /><FieldError message={errors.price} /></label><CurrencyField currency={product?.price.currency} error={errors.currency} /></div>
             </fieldset>
             <ListingLocationFields value={location} onChange={setLocation} request={request} onBusyChange={setLocationBusy} error={errors.location || errors.publicLocationConflict || errors.publicLocation || errors.settlementCode || errors.geoZone || errors.address || errors.latitude || errors.longitude} />
-            <DeliveryOptionsFields role="seller" value={deliveryOptions} onChange={setDeliveryOptions} ownPlace basePlace={listingDeliveryPlace(location)} /><FieldError message={errors.deliveryOptions} />
+            <DeliveryOptionsFields role="seller" value={deliveryOptions} onChange={setDeliveryOptions} basePlace={listingDeliveryPlace(location)} /><FieldError message={errors.deliveryOptions} />
             {product && <fieldset className="listing-section"><legend>Умови публікації</legend>
                 <label>Статус<select value={status} onChange={(event) => setStatus(event.target.value)}>{Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             </fieldset>}
@@ -851,7 +867,7 @@ function BuyRequestForm({ categories, onSaved, onCancel }: { categories: Categor
         const payload = {
             categoryId, title: title.trim(), description: data.description || '', attributes, quantity: Number(data.quantity), unit: data.unit,
             currency: data.currency, minPrice: data.minPrice === '' ? null : Number(data.minPrice), maxPrice: data.maxPrice === '' ? null : Number(data.maxPrice),
-            receiptMethod: deliveryOptions.find(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY')?.method ?? null, deliveryOptions, countryCode: data.countryCode, geoArea: location.city.trim() || location.publicSettlement.name, ...geography,
+            receiptMethod: deliveryOptions.find(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY')?.method ?? null, deliveryOptions: deliveryOptions.map(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY' ? { ...option, useListingPoint: true } : option), countryCode: data.countryCode, geoArea: location.city.trim() || location.publicSettlement.name, ...geography,
             deadline: data.deadline ? new Date(data.deadline + 'T23:59:59').toISOString() : null, fulfillmentMode,
             photos: photos.map(dataUrl => ({ dataUrl, alt: title.trim() })),
         }
@@ -875,7 +891,7 @@ function BuyRequestForm({ categories, onSaved, onCancel }: { categories: Categor
                 <label className="fulfillment-checkbox"><input type="checkbox" checked={fulfillmentMode === 'multiple_sellers'} onChange={event => setFulfillmentMode(event.target.checked ? 'multiple_sellers' : 'single_seller')} />Можна придбати частинами у різних продавців</label>
             </fieldset>
             <label>Країна запиту<select name="countryCode" defaultValue="UA">{COUNTRIES.map(country => <option key={country.code} value={country.code}>{country.name}</option>)}</select><FieldError message={errors.countryCode} /></label><ListingLocationFields value={location} onChange={setLocation} request={request} onBusyChange={setLocationBusy} error={errors.location || errors.publicLocationConflict || errors.publicLocation || errors.settlementCode || errors.geoArea || errors.address || errors.latitude || errors.longitude} onDisplayLabelChange={setLocationDisplayLabel} />
-            <DeliveryOptionsFields role="buyer" value={deliveryOptions} onChange={setDeliveryOptions} ownPlace basePlace={listingDeliveryPlace(location)} destination={locationDisplayLabel} /><FieldError message={errors.deliveryOptions} />
+            <DeliveryOptionsFields role="buyer" value={deliveryOptions} onChange={setDeliveryOptions} basePlace={listingDeliveryPlace(location)} destination={locationDisplayLabel} /><FieldError message={errors.deliveryOptions} />
             <fieldset className="listing-section"><legend>Умови запиту</legend>
                 <label>Потрібно до дати<input name="deadline" type="date" /><FieldError message={errors.deadline} /></label>
             </fieldset>
@@ -1527,8 +1543,18 @@ function RequestEditDialog({ item, notify, onClose, onDone }: { item: BuyRequest
         if (location.publicLocationConfirmed && !location.publicSettlement) { setErrors({ location: 'Оберіть населений пункт публічного орієнтира.' }); return }
         const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>
         if (data.minPrice !== '' && data.maxPrice !== '' && Number(data.minPrice) > Number(data.maxPrice)) { setErrors({ priceRange: listingErrorMessages.priceRange }); return }
+        if (!termsLocked && !deliveryOptions.length) { setErrors({ deliveryOptions: 'Оберіть хоча б один спосіб отримання.' }); return }
         const { latitude: _latitude, longitude: _longitude, mapLocationMode: _mode, ...publicFields } = addressFields(location)
+        const locationChanged = !sameListingPoint(publicFields.publicLocation, item.coordinates, item.settlement?.code)
+        const legacy = Boolean(item.deliveryOptions?.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint))
+        const transition = legacy && (locationChanged || deliveryGeographyChanged(item.deliveryOptions ?? [], deliveryOptions))
+        if (transition && !publicFields.publicLocation) { setErrors({ location: 'Оберіть публічну точку для оновлення умов доставки.' }); return }
+        if (transition && !window.confirm(transitionWarning)) return
         const payload: Record<string, unknown> = { title: title.trim(), description: data.description ?? '', minPrice: data.minPrice === '' ? null : Number(data.minPrice), maxPrice: data.maxPrice === '' ? null : Number(data.maxPrice), ...(!termsLocked ? { ...(deliveryOptions.length ? { receiptMethod: deliveryOptions.find(option => option.method === 'SELF_PICKUP' || option.method === 'SELLER_DELIVERY')?.method ?? null, deliveryOptions } : {}), countryCode: data.countryCode, ...(JSON.stringify(publicFields.publicLocation) !== JSON.stringify(item.coordinates && item.settlement ? { ...item.coordinates, settlementCode: item.settlement.code } : null) ? { publicLocation: publicFields.publicLocation } : {}) } : { ...(JSON.stringify(publicFields.publicLocation) !== JSON.stringify(item.coordinates && item.settlement ? { ...item.coordinates, settlementCode: item.settlement.code } : null) ? { publicLocation: publicFields.publicLocation } : {}) }), deadline: data.deadline ? new Date(data.deadline + 'T23:59:59').toISOString() : null }
+        const nextDeliveryOptions = markNewDeliveryOptions(item.deliveryOptions ?? [], deliveryOptions)
+        if (transition) Object.assign(payload, { confirmListingPoint: true, publicLocation: publicFields.publicLocation, deliveryOptions: transitionDeliveryOptions(nextDeliveryOptions) })
+        else if (!termsLocked && deliveryOptions.length) payload.deliveryOptions = nextDeliveryOptions
+        else if (!locationChanged) delete payload.publicLocation
         if (JSON.stringify(attributes) !== JSON.stringify(item.attributes ?? {})) payload.attributes = attributes
         if (photosChanged) payload.photos = photos.map(photo => ({ ...(photo.startsWith('data:') ? { dataUrl: photo } : { url: photo }), alt: title.trim() }))
         if (!termsLocked) Object.assign(payload, { categoryId, quantity: Number(data.quantity), unit: data.unit, currency: data.currency })
@@ -1536,7 +1562,7 @@ function RequestEditDialog({ item, notify, onClose, onDone }: { item: BuyRequest
         setBusy(true); setError(''); setErrors({})
         try { await request(`/api/buy-requests/${item.id}`, { method: 'PATCH', body: JSON.stringify(payload) }); notify('Запит оновлено'); onDone() } catch (caught) { setError((caught as Error).message); setErrors(listingErrors(caught as ApiError)) } finally { setBusy(false) }
     }
-    return <DealDialog title="Редагувати запит" onClose={onClose} busy={busy}><form className="offer-form listing-form" onSubmit={submit}><ListingBasics categories={categories} attributes={attributes} categoryId={categoryId} onCategoryChange={changeCategory} title={title} onTitleChange={setTitle} description={item.description} errors={errors} categoryDisabled={termsLocked} /><CategoryAttributes categoryId={categoryId} value={attributes} onChange={setAttributes} sourceText={title} /><fieldset className="listing-section"><legend>Фотографії</legend><PhotoPicker photos={photos} onChange={next => { setPhotos(next); setPhotosChanged(true) }} max={8} error={errors.photos} /></fieldset><fieldset disabled={termsLocked}><QuantityFields quantity={item.quantity} unit={item.unit} errors={errors} /><CurrencyField currency={item.price.currency} error={errors.currency} /></fieldset><label className="fulfillment-checkbox"><input type="checkbox" checked={fulfillmentMode === 'multiple_sellers'} onChange={event => setFulfillmentMode(event.target.checked ? 'multiple_sellers' : 'single_seller')} />Можна придбати частинами у різних продавців</label>{termsLocked && <p className="form-hint">Категорію, кількість, одиниці, валюту, адресу та способи отримання вже не можна змінити, бо є пропозиції або угоди. Публічний орієнтир можна змінити окремо. Зміни бюджету діятимуть лише для нових пропозицій; погоджені умови угод збережуться.</p>}<div className="field-row"><label>Ціна від<input name="minPrice" type="number" min="0" step=".01" defaultValue={item.price.min ?? ''} /></label><label>Ціна до<input name="maxPrice" type="number" min="0" step=".01" defaultValue={item.price.max ?? ''} /></label></div><fieldset disabled={termsLocked}><label>Країна<select name="countryCode" defaultValue={item.deliveryCountryCode ?? item.countryCode ?? 'UA'}>{COUNTRIES.map(country => <option key={country.code} value={country.code}>{country.name}</option>)}</select></label></fieldset><ListingLocationFields value={location} onChange={setLocation} request={request} onBusyChange={setLocationBusy} error={errors.location || errors.publicLocationConflict || errors.publicLocation || errors.settlementCode || errors.geoArea || errors.address} onDisplayLabelChange={setLocationDisplayLabel} /><DeliveryOptionsFields role="buyer" value={deliveryOptions} onChange={setDeliveryOptions} ownPlace basePlace={listingDeliveryPlace(location)} disabled={termsLocked} destination={termsLocked ? item.deliveryGeoArea ?? '' : locationDisplayLabel} /><FieldError message={errors.deliveryOptions} /><label>Потрібно до<input name="deadline" type="date" defaultValue={item.deadline?.slice(0, 10) ?? ''} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="deal-actions"><button type="button" className="outline-button" disabled={busy} onClick={onClose}>Скасувати</button><button className="primary-button" disabled={busy || locationBusy}>{busy ? 'Збереження…' : 'Зберегти'}</button></div></form></DealDialog>
+    return <DealDialog title="Редагувати запит" onClose={onClose} busy={busy}><form className="offer-form listing-form" onSubmit={submit}><ListingBasics categories={categories} attributes={attributes} categoryId={categoryId} onCategoryChange={changeCategory} title={title} onTitleChange={setTitle} description={item.description} errors={errors} categoryDisabled={termsLocked} /><CategoryAttributes categoryId={categoryId} value={attributes} onChange={setAttributes} sourceText={title} /><fieldset className="listing-section"><legend>Фотографії</legend><PhotoPicker photos={photos} onChange={next => { setPhotos(next); setPhotosChanged(true) }} max={8} error={errors.photos} /></fieldset><fieldset disabled={termsLocked}><QuantityFields quantity={item.quantity} unit={item.unit} errors={errors} /><CurrencyField currency={item.price.currency} error={errors.currency} /></fieldset><label className="fulfillment-checkbox"><input type="checkbox" checked={fulfillmentMode === 'multiple_sellers'} onChange={event => setFulfillmentMode(event.target.checked ? 'multiple_sellers' : 'single_seller')} />Можна придбати частинами у різних продавців</label>{termsLocked && <p className="form-hint">Категорію, кількість, одиниці, валюту, адресу та способи отримання вже не можна змінити, бо є пропозиції або угоди. Публічний орієнтир можна змінити окремо. Зміни бюджету діятимуть лише для нових пропозицій; погоджені умови угод збережуться.</p>}<div className="field-row"><label>Ціна від<input name="minPrice" type="number" min="0" step=".01" defaultValue={item.price.min ?? ''} /></label><label>Ціна до<input name="maxPrice" type="number" min="0" step=".01" defaultValue={item.price.max ?? ''} /></label></div><fieldset disabled={termsLocked}><label>Країна<select name="countryCode" defaultValue={item.deliveryCountryCode ?? item.countryCode ?? 'UA'}>{COUNTRIES.map(country => <option key={country.code} value={country.code}>{country.name}</option>)}</select></label></fieldset><ListingLocationFields value={location} onChange={setLocation} request={request} onBusyChange={setLocationBusy} error={errors.location || errors.publicLocationConflict || errors.publicLocation || errors.settlementCode || errors.geoArea || errors.address} onDisplayLabelChange={setLocationDisplayLabel} /><DeliveryOptionsFields role="buyer" value={deliveryOptions} onChange={setDeliveryOptions} basePlace={listingDeliveryPlace(location)} disabled={termsLocked} destination={termsLocked ? item.deliveryGeoArea ?? '' : locationDisplayLabel} /><FieldError message={errors.deliveryOptions} /><label>Потрібно до<input name="deadline" type="date" defaultValue={item.deadline?.slice(0, 10) ?? ''} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="deal-actions"><button type="button" className="outline-button" disabled={busy} onClick={onClose}>Скасувати</button><button className="primary-button" disabled={busy || locationBusy}>{busy ? 'Збереження…' : 'Зберегти'}</button></div></form></DealDialog>
 }
 
 function ChatPanel({ chat, onClose, notify }: { chat: { conversationId: string; title: string }; onClose: () => void; notify: (message: string) => void }) {

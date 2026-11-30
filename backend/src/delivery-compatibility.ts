@@ -39,12 +39,17 @@ export function validListingPointTransition(previous: DeliveryOption[] | null, n
   const moving = Boolean(point && (point.latitude !== current.latitude || point.longitude !== current.longitude || point.settlementCode !== current.settlementCode));
   if (!next) return input.confirmListingPoint === undefined && !(moving && old.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint));
   if (next.some(option => old.find(item => item.method === option.method)?.useListingPoint && !option.useListingPoint)) return false;
-  const switching = next.filter(option => option.useListingPoint && !old.find(item => item.method === option.method)?.useListingPoint);
-  if (!switching.length) return input.confirmListingPoint === undefined && !(moving && old.some(option => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method) && !option.useListingPoint));
+  const isGeo = (option: DeliveryOption) => ['SELF_PICKUP', 'SELLER_DELIVERY'].includes(option.method);
+  if (next.some(option => isGeo(option) && !old.some(item => item.method === option.method) && !option.useListingPoint)) return false;
+  const switching = next.filter(option => option.useListingPoint && old.some(item => item.method === option.method && !item.useListingPoint));
+  const removedLegacy = old.some(option => isGeo(option) && !option.useListingPoint && !next.some(item => item.method === option.method));
+  if (!switching.length && removedLegacy) return input.confirmListingPoint === true && Boolean(input.publicLocation && typeof input.publicLocation === 'object') && !next.some(option => isGeo(option) && old.some(item => item.method === option.method && !item.useListingPoint));
+  if (!switching.length) return input.confirmListingPoint === undefined && !((moving || next.some(option => isGeo(option) && !old.some(item => item.method === option.method))) && old.some(option => isGeo(option) && !option.useListingPoint));
   if (input.confirmListingPoint !== true || !input.publicLocation || typeof input.publicLocation !== 'object') return false;
+  if (next.some(option => isGeo(option) && old.some(item => item.method === option.method && !item.useListingPoint) && !option.useListingPoint)) return false;
   const location = input.publicLocation as { latitude: number; longitude: number; settlementCode: string };
   const pointChanged = location.latitude !== current.latitude || location.longitude !== current.longitude || location.settlementCode !== current.settlementCode;
-  const termsChanged = switching.some(option => {
+  const termsChanged = removedLegacy || next.some(option => isGeo(option) && !old.some(item => item.method === option.method)) || switching.some(option => {
     const before = old.find(item => item.method === option.method);
     return before && (option.radiusKm !== before.radiusKm || option.region !== before.region || !isDeepStrictEqual(option.regions, before.regions));
   });
