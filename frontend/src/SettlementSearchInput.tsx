@@ -23,5 +23,5 @@ export default function SettlementSearchInput({ value, onChange, onRegionChange,
         finally { if (current === operation.current) setBusy(false) }
     }
     const changeRegion = (region: string | null) => { setRegionName(region ?? ''); onRegionChange?.(region) }
-    return <div className="map-search-mode map-settlement-search"><SettlementPicker value={value?.settlement} legacyName={value?.name ?? regionName} onChange={choose} onRegionChange={changeRegion} disabled={busy} allowNationwide />{(busy || error) && <small role="status">{busy ? 'Узгоджуємо місце з HERE…' : error}</small>}</div>
+    return <div className="map-search-mode map-settlement-search"><SettlementPicker value={value?.settlement} legacyName={value?.name ?? regionName} onChange={choose} onRegionChange={changeRegion} disabled={busy} allowNationwide />{(busy || error) && <small role="status">{busy ? 'Визначаємо місце…' : error}</small>}</div>
 }

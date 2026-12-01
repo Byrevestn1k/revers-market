@@ -16,7 +16,7 @@ export default function MapListingPreview({ item, description, loading, error, o
         <dl className="map-preview-facts">
             {item.quantity !== undefined && <div><dt>{item.kind === 'buyRequest' ? 'Потрібно' : 'Доступно'}</dt><dd>{item.quantity} {unitLabel(item.unit ?? '')}</dd></div>}
             {(item.deliveryOptions?.length || item.deliveryMode) && <div><dt>Отримання</dt><dd>{item.deliveryOptions?.length ? deliveryOptionsLabel(item.deliveryOptions) : DELIVERY_LABELS[item.deliveryMode as keyof typeof DELIVERY_LABELS] ?? item.deliveryMode}</dd></div>}
-            <div><dt>Місце</dt><dd>{item.publicAddress || item.geoZone}<small>{'Публічне місце'}</small></dd></div>
+            <div><dt>{item.kind === 'buyRequest' ? 'Місце запиту' : 'Місце товару'}</dt><dd>{item.publicAddress || item.geoZone}<small>{'Публічне місце'}</small></dd></div>
             {!hideDistance && <div><dt>Відстань</dt><dd>{item.distanceBand} від точки пошуку</dd></div>}
         </dl>
         {loading ? <p role="status">Завантажуємо опис…</p> : description ? <p className="map-preview-description">{description}</p> : <p className="map-preview-muted">{error || 'Опис ще не додано.'}</p>}

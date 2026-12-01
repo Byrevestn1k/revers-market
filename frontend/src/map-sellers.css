@@ -180,3 +180,18 @@
 .map-picking-point .leaflet-marker-icon, .map-picking-point .leaflet-marker-shadow, .map-picking-point .leaflet-interactive { pointer-events: none !important; }
 
 .map-adaptive-wrap:focus-visible .map-pin, .map-geo-wrap:focus-visible .map-geo-group { outline: 3px solid #e3c06b; outline-offset: 3px; }
+
+.map-geo-mode { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.map-geo-mode button, .map-expanded-filter-toggle { min-height: 42px; padding: 8px 12px; border: 1px solid #aac9b7; border-radius: 8px; background: white; color: #24423a; cursor: pointer; }
+.map-geo-mode button[aria-pressed="true"] { background: #e1f1e5; border-color: #17825a; font-weight: 700; }
+.map-geo-mode button:focus-visible, .map-expanded-filter-toggle:focus-visible { outline: 3px solid #17825a; outline-offset: 2px; }
+.map-expanded-filter-toggle { display: none; }
+@media (max-width: 760px) {
+  .map-view .map-discovery-layout.map-layout-expanded { grid-template-rows: auto minmax(300px, 1fr) auto; }
+  .map-layout-expanded .map-expanded-filter-toggle { display: block; }
+  .map-layout-expanded .map-search-controls:not(.map-search-controls-open) { display: none; }
+  .map-view .map-discovery-layout.map-layout-expanded.map-layout-controls-open { grid-template-rows: auto auto minmax(300px, 1fr) auto; }
+  .map-layout-expanded .map-search-controls-open { max-height: 40dvh; overflow-y: auto; }
+  .map-view .map-layout-expanded .map-summary-wrap { max-height: 25dvh; }
+  .map-view .map-layout-expanded .map-summary { max-height: 25dvh; }
+}

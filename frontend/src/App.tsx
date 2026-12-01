@@ -175,17 +175,18 @@ function ViewBreadcrumbs({ view }: { view: View }) { const label = viewBreadcrum
 function MapView({ categories, openProduct, openRequest, openProfile, notify, city, userId, locationReady = true, sharedCategoryId, onCategoryChange, onResultsChange, favoriteKeys = new Set<string>(), onFavorite }: { categories: Category[]; openProduct: (product: Product) => void; openRequest: (id: string, mapState?: MapReturnState) => void; openProfile: (username: string) => void; notify: (message: string) => void; city?: HomeCity; favoriteKeys?: Set<string>; onFavorite?: (targetType: FavoriteTargetType, targetId: string) => Promise<void> | void } & Partial<HomeMapProps>) {
     const restored = useRef<MapReturnState | null>((() => {
         const historyState = (window.history.state as { mapReturn?: MapReturnState } | null)?.mapReturn
-        if (window.location.pathname !== '/discover') return historyState ?? null
+        if (!['/discover', '/map'].includes(window.location.pathname) || new URLSearchParams(window.location.search).has('demandSubscription')) return historyState ?? null
         try { return JSON.parse(sessionStorage.getItem('discoverMapState') ?? 'null') as MapReturnState | null ?? historyState ?? null } catch { return historyState ?? null }
     })()).current
     const subscriptionId = new URLSearchParams(window.location.search).get('demandSubscription')
     const [subscriptionResult, setSubscriptionResult] = useState<{ count: number; subscription: Partial<SubscriptionCriteria> & { category: { id: string; name: string } }; unmappedRequests: { id: string; title: string; geoArea: string; settlement: Settlement | null }[] } | null>(null)
     const restoringLocation = useRef(Boolean(restored))
-    const location = useSearchLocation(request, userId, city, locationReady)
+    const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region))
     const [pickingPoint, setPickingPoint] = useState(false)
     const searchCity = location.city
     const homeLocation = useMemo(() => validCoordinates(location.address.coordinates) ? { ...location.address.coordinates, city: location.address.city } : null, [location.address])
     const [searchScope, setSearchScope] = useState<'city' | 'nearby' | 'area' | 'country'>(() => restored?.searchScope ?? 'city')
+    const [geoInputMode, setGeoInputMode] = useState<'area' | 'nearby'>(() => restored?.searchScope === 'nearby' ? 'nearby' : 'area')
     const mapElement = useRef<HTMLDivElement>(null)
     const mapInstance = useRef<L.Map | null>(null)
     const markerLayer = useRef<L.LayerGroup | null>(null)
@@ -224,6 +225,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const displayMode = 'sellers' as const
     const [viewport, setViewport] = useState<MapViewport | null>(null)
     const [expanded, setExpanded] = useState(false)
+    const [expandedFilters, setExpandedFilters] = useState(false)
     const [selection, updateSelection] = useState<MapSelection | null>(null)
     const [expandedPoint, setExpandedPoint] = useState<string | null>(null)
     useEffect(() => { if (zoom < 17) setExpandedPoint(null) }, [zoom])
@@ -233,10 +235,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [activeMarkerKey, setActiveMarkerKey] = useState<string | null>(null)
     const [resultPage, setResultPage] = useState(() => restored?.resultPage ?? 1)
     useEffect(() => {
-        if (window.location.pathname !== '/discover') return
+        if (!['/discover', '/map'].includes(window.location.pathname) || subscriptionId) return
         const state: MapReturnState = { center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, localCategoryId: categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage }
         try { sessionStorage.setItem('discoverMapState', JSON.stringify(state)); window.history.replaceState({ ...(window.history.state ?? {}), mapReturn: state }, '', window.location.href) } catch { /* Search remains usable when browser storage is unavailable. */ }
-    }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage])
+    }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
     const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
@@ -292,7 +294,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const resultItems = useMemo(() => showSellerList ? [...sellers, ...areaMarkers.filter((item) => item.kind === 'buyRequest')] : groupFilteredMarkers, [showSellerList, sellers, areaMarkers, groupFilteredMarkers])
     const groupOwners = useMemo(() => [...new Map(scopedMarkers.filter(item => item.owner).map(item => [item.owner!.id, item.owner!])).values()], [scopedMarkers])
     const groupCategories = useMemo(() => [...new Map(scopedMarkers.filter(item => !groupOwner || item.owner?.id === groupOwner).flatMap(item => categoryTrail(categories, item.category.id, categoryById)).map(item => [item.id, item])).values()], [scopedMarkers, groupOwner, categories, categoryById])
-    const pageSize = selection ? 8 : 20
+    const pageSize = 20
     const resultPages = Math.max(1, Math.ceil(resultItems.length / pageSize))
     const activePage = Math.min(resultPage, resultPages)
     const visibleResults = useMemo(() => resultItems.slice((activePage - 1) * pageSize, activePage * pageSize), [resultItems, activePage, pageSize])
@@ -636,7 +638,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         if (scope === 'nearby' && !homeLocation) { notify('Спочатку оберіть адресу пошуку або натисніть «Моє місце».'); return }
         setSearchScope(scope === 'nearby' ? 'nearby' : searchCity ? scope : 'country'); setMapSearch(mapQuery.trim()); setGeoZone(''); setGeoSettlement(null); setFocusRevision(0); setSearchRevision(value => value + 1); setSelection(null); setResultPage(1)
     }
-    const clearFilters = () => { setShowProducts(true); setShowBuyRequests(true); setMapQuery(''); setMapSearch(''); setCategoryId(''); setDeliveryMethod(''); setGeoZone(''); setRegion(''); setGeoSettlement(null); setFocusRevision(0); setSelection(null); setResultPage(1) }
+    const clearFilters = () => { setShowProducts(true); setShowBuyRequests(true); setRadius(2); setNearbyRadius(5); setGeoInputMode('area'); setSearchScope(searchCity ? 'city' : 'country'); setResultPage(1); setMapQuery(''); setMapSearch(''); setCategoryId(''); setDeliveryMethod(''); setGeoZone(''); setRegion(''); setGeoSettlement(null); setFocusRevision(0); setSelection(null); setResultPage(1) }
     const chooseCategory = (id: string) => { setCategoryId(id); if (selection?.ids) setSelection(null) }
     const renderAvatar = (owner: MapMarker['owner']) => <span className="map-user-avatar" aria-hidden="true">{avatarInitials(owner)}{owner?.avatarUrl && <img src={imageUrl(owner.avatarUrl)} alt="" onError={(event) => { event.currentTarget.hidden = true }} />}</span>
     const guidance = selection
@@ -646,8 +648,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             : 'Оберіть категорію або введіть назву, щоб бачити окремі товари. Аватар із числом показує продавця з кількома товарами.'
     return <section className="content map-view">
         <div className="view-header"><div><span className="eyebrow">Орієнтир</span><h1>{subscriptionId ? 'Пошук за підпискою' : 'Мапа поруч'}</h1><p className="view-subtitle">{subscriptionId ? 'Відповідні запити покупців на мапі та у списку.' : 'Знайдіть товар у місті, поруч з адресою або по всій Україні.'}</p></div></div>
-        <div className={'map-layout map-discovery-layout ' + (expanded ? 'map-layout-expanded' : '')}>
-            <div className="map-search-controls">
+        <div className={'map-layout map-discovery-layout ' + (expanded ? 'map-layout-expanded' : '') + (expanded && expandedFilters ? ' map-layout-controls-open' : '')}>
+            {expanded && <button type="button" className="map-expanded-filter-toggle" aria-expanded={expandedFilters} onClick={() => setExpandedFilters(value => !value)}>{expandedFilters ? 'Сховати фільтри' : 'Пошук і фільтри'}</button>}
+            <div className={'map-search-controls' + (expandedFilters ? ' map-search-controls-open' : '')}>
                 {subscriptionId ? <div className="map-search-hint"><h2>Збіги підписки{subscriptionResult ? `: ${subscriptionResult.subscription.category.name}` : ''}</h2><p>Знайдено: {subscriptionResult?.count ?? '…'}. Показано всі відповідні запити покупців.</p>
                   {subscriptionResult && <div className="demand-subscriptions">
                     <p>Території: {[...(subscriptionResult.subscription.countryCodes ?? []).map(countryName), ...(subscriptionResult.subscription.regions ?? []), ...(subscriptionResult.subscription.settlements ?? []).map(city => city.name + ' (' + city.region + ')')].join('; ')}</p>
@@ -658,19 +661,20 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     </fieldset></div><a className="text-button" href="/settings/demand-subscriptions">Редагувати критерії підписки</a></details>
                   </div>}
                   <a className="outline-button" href="/settings/demand-subscriptions">До підписок</a> <a className="text-button" href="/discover">Звичайний пошук</a></div> : <>
-                <form className="map-search-row" role="search" onSubmit={(event) => { event.preventDefault(); runSearch('city') }}>
-                    <label className="map-search-main"><span>{searchIn === 'owner' ? 'Продавець або покупець' : searchCity ? 'Пошук товару в місті' : 'Пошук товару по Україні'}</span><input type="search" value={mapQuery} maxLength={160} onChange={(event) => { setMapQuery(event.target.value); setSelection(null) }} placeholder={searchIn === 'owner' ? 'Ім’я або логін' : 'Наприклад, велосипед Trek'} /></label>
+                <div className="map-geo-mode" role="group" aria-label="Режим пошуку"><button type="button" aria-pressed={geoInputMode === 'area'} onClick={() => setGeoInputMode('area')}>{"Місто або область"}</button><button type="button" aria-pressed={geoInputMode === 'nearby'} onClick={() => setGeoInputMode('nearby')}>{"Поруч із точкою"}</button></div>
+                <form className="map-search-row" role="search" onSubmit={(event) => { event.preventDefault(); if (geoInputMode === 'area') runSearch('city'); else if (homeLocation) runSearch('nearby'); else notify('\u041e\u0431\u0435\u0440\u0456\u0442\u044c \u0442\u043e\u0447\u043a\u0443 \u043f\u043e\u0448\u0443\u043a\u0443.') }}>
+                    <label className="map-search-main"><span>{searchIn === 'owner' ? 'Продавець або покупець' : geoInputMode === 'nearby' ? 'Пошук товару поруч' : region ? 'Пошук товару в області' : searchCity ? 'Пошук товару в місті' : 'Пошук товару по Україні'}</span><input type="search" value={mapQuery} maxLength={160} onChange={(event) => { setMapQuery(event.target.value); setSelection(null) }} placeholder={searchIn === 'owner' ? 'Ім’я або логін' : 'Наприклад, велосипед Trek'} /></label>
                     <CategoryPicker categories={categories} value={categoryId} onChange={chooseCategory} allowAll className="map-search-category" label="Категорія" />
-                    <SettlementSearchInput value={searchCity} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />
-                    {searchCity && <label className="map-search-radius"><span>За межі міста: <b>{radius} км</b><input type="number" min="1" max="100" value={radius} aria-label="Кілометри за межі міста" onChange={(event) => { const value = Math.max(1, Math.min(100, Number(event.target.value) || 1)); setRadius(value); setSearchScope('city'); setSelection(null) }} /></span><input type="range" min="1" max="100" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSearchScope('city'); setSelection(null) }} /></label>}
-                    <button type="submit" className="primary-button" disabled={location.busy}>Знайти</button>
+                    {geoInputMode === 'area' && <SettlementSearchInput value={searchCity} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />}
+                    {geoInputMode === 'area' && searchCity && <label className="map-search-radius"><span>За межі міста: <b>{radius} км</b><input type="number" min="1" max="100" value={radius} aria-label="Кілометри за межі міста" onChange={(event) => { const value = Math.max(1, Math.min(100, Number(event.target.value) || 1)); setRadius(value); setSearchScope('city'); setSelection(null) }} /></span><input type="range" min="1" max="100" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSearchScope('city'); setSelection(null) }} /></label>}
+                    {geoInputMode === 'area' && <button type="submit" className="primary-button" disabled={location.busy}>Знайти</button>}
                 </form>
-                <SearchLocationControls location={location} pickingPoint={pickingPoint} onPickPoint={() => setPickingPoint(value => !value)} hideCity nearbyRadius={nearbyRadius} setNearbyRadius={value => { setNearbyRadius(value); if (searchScope === 'nearby') { setFocusRevision(0); setSelection(null) } }} onNearby={() => runSearch('nearby')} nearbyDisabled={location.busy || !homeLocation} nearbyTitle={homeLocation ? 'Найближчі товари з центром біля будиночка' : 'Оберіть адресу, поставте точку на мапі або натисніть «Моє місце»'} />
-                <p className="map-search-hint" role="status">{searchScope === 'nearby' ? `Поруч з будиночком у радіусі ${nearbyRadius} км.` : searchScope === 'city' ? `Пошук у ${searchCity?.name} і до ${radius} км за межами міста.` : searchScope === 'country' ? region ? `Пошук у всій області: ${region}.` : 'Місто не обрано — пошук по всій Україні.' : 'Пошук у видимій області та вибраному радіусі.'}{!loading && searchScope !== 'area' && ` Знайдено оголошень: ${visibleGeoGroups.length ? groupedCount : markers.length}.`}{searchCity && !homeLocation && ' Для пошуку поруч оберіть адресу або поставте точку на мапі.'}</p>
+                {geoInputMode === 'nearby' && <SearchLocationControls location={location} pickingPoint={pickingPoint} onPickPoint={() => setPickingPoint(value => !value)} hideCity nearbyRadius={nearbyRadius} setNearbyRadius={value => { setNearbyRadius(value); if (searchScope === 'nearby') { setFocusRevision(0); setSelection(null) } }} onNearby={() => runSearch('nearby')} nearbyDisabled={location.busy || !homeLocation} nearbyTitle={homeLocation ? 'Найближчі товари з центром біля будиночка' : 'Оберіть адресу, поставте точку на мапі або натисніть «Моє місце»'} />}
+                <p className="map-search-hint" role="status">Зараз застосовано: {searchScope === 'nearby' ? `Поруч з будиночком у радіусі ${nearbyRadius} км.` : searchScope === 'city' ? `Пошук у ${searchCity?.name} і до ${radius} км за межами міста.` : searchScope === 'country' ? region ? `Пошук у всій області: ${region}.` : 'Місто не обрано — пошук по всій Україні.' : 'Пошук у видимій області та вибраному радіусі.'}{!loading && searchScope !== 'area' && ` Знайдено оголошень: ${visibleGeoGroups.length ? groupedCount : markers.length}.`}{searchCity && !homeLocation && ' Для пошуку поруч оберіть адресу або поставте точку на мапі.'}</p>
                 <div className="map-filter-row">
                     <div className="map-toggles"><label><input type="checkbox" checked={showProducts} onChange={(event) => { setShowProducts(event.target.checked); setSelection(null) }} /> Продавці</label><label><input type="checkbox" checked={showBuyRequests} onChange={(event) => { setShowBuyRequests(event.target.checked); setSelection(null) }} /> Запити покупців</label></div>
                     <label className="map-delivery-filter">Спосіб отримання<select value={deliveryMethod} onChange={event => setDeliveryMethod(event.target.value as DeliveryMethod | '')}><option value="">Усі способи</option><option value="SELF_PICKUP">Самовивіз</option><option value="SELLER_DELIVERY">Доставка продавцем</option><option value="POSTAL_DELIVERY">Поштова доставка</option><option value="FLEXIBLE">Можна домовитися</option></select></label>
-                    {(filtered || geoZone || region || geoSettlement) && <button type="button" className="text-button" onClick={clearFilters}>Скинути фільтри</button>}
+                    {(filtered || geoZone || region || geoSettlement || !showProducts || !showBuyRequests || radius !== 2 || nearbyRadius !== 5) && <button type="button" className="text-button" onClick={clearFilters}>Скинути фільтри</button>}
                 </div>
                 <div className="map-active-filters">
                     {categoryId && <button type="button" onClick={() => setCategoryId('')}>{categoryById.get(categoryId)?.name} ×</button>}
@@ -684,7 +688,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             <div className="map-canvas-wrapper">
                 <div ref={mapElement} className={'map-canvas' + (pickingPoint ? ' map-picking-point' : '')} aria-label="Мапа товарів, продавців та запитів" />
                 <span className="map-stage-label">{visibleGeoGroups.length ? geoLevel === 'region' ? 'Огляд областей' : 'Огляд районів' : stage === 'count' ? 'Огляд району' : filtered || selection || displayMode === 'products' ? 'Окремі оголошення' : 'Продавці поруч'}</span>
-                <button type="button" className="map-expand-button" onClick={() => setExpanded((value) => !value)} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>
+                <button type="button" className="map-expand-button" onClick={() => { setExpanded((value) => !value); setExpandedFilters(false) }} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>
                 {loading && <span className="map-status" role="status">Оновлюємо результати…</span>}
                 {!loading && !areaMarkers.length && !visibleGeoGroups.length && <span className="map-status">{!showProducts && !showBuyRequests ? 'Увімкніть продавців або запити покупців' : 'Нічого не знайдено. Змініть пошук або перемістіть мапу.'}</span>}
                 <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>
@@ -693,7 +697,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 <div className="map-summary-heading"><span className="eyebrow">{selection ? selection.label ? 'Обрана група' : 'Обрана точка' : subscriptionId ? 'За підпискою' : 'У видимій області'}</span>{selection && <button type="button" className="text-button" onClick={() => setSelection(null)}>← Усі результати</button>}</div>
                 {activeMarker && <MapListingPreview hideDistance={Boolean(subscriptionId)} item={activeMarker} description={previewDetail?.key === activeMarkerKey ? previewDetail.description : undefined} loading={!previewDetail || previewDetail.key !== activeMarkerKey || previewDetail.loading} error={previewDetail?.key === activeMarkerKey ? previewDetail.error : undefined} imageUrl={imageUrl} onOpen={() => openMarker(activeMarker)} onOwner={() => activeMarker.owner && openProfile(activeMarker.owner.username)} onMap={() => { focusMap(activeMarker, 'list'); highlight([activeMarker.id], true) }} />}
                 {!activeMarker && (sellerProfileLoading || sellerProfile) && <section className="map-seller-profile" aria-live="polite">
-                    {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>{sellerProfile.exactAddress || sellerProfile.location || 'Місце не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
+                    {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>Місце профілю: {sellerProfile.exactAddress || sellerProfile.location || 'не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : visibleGeoGroups.length ? groupedCount + ' оголошень' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
                 <p className="map-result-count">{selection ? `${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
@@ -724,7 +728,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         <FavoriteButton targetType={item.kind === 'product' ? 'product' : 'buy_request'} targetId={item.id} favorite={favoriteKeys.has(favoriteKey(item.kind === 'product' ? 'product' : 'buy_request', item.id))} onFavorite={onFavorite} />
                     </div>
                 })}</div>
-                {resultPages > 1 && <div className="map-result-pagination"><button disabled={activePage <= 1} onClick={() => setResultPage(activePage - 1)}>← Назад</button><span>{activePage} / {resultPages}</span><button disabled={activePage >= resultPages} onClick={() => setResultPage(activePage + 1)}>Далі →</button></div>}
+                {resultPages > 1 && <div className="map-result-pagination"><button disabled={activePage <= 1} onClick={() => setResultPage(activePage - 1)}>← Назад</button><label>Сторінка <select aria-label="Сторінка оголошень" value={activePage} onChange={event => setResultPage(Number(event.target.value))}>{Array.from({ length: resultPages }, (_, index) => <option value={index + 1} key={index}>{index + 1} / {resultPages}</option>)}</select></label><button disabled={activePage >= resultPages} onClick={() => setResultPage(activePage + 1)}>Далі →</button></div>}
                 {subscriptionId && !!subscriptionResult?.unmappedRequests.length && <div className="map-result-list"><h3>Без публічної точки на мапі</h3>{subscriptionResult.unmappedRequests.map(item => <a className="map-result" href={`/buy-requests/${encodeURIComponent(item.id)}`} key={item.id}><span><strong>{item.title}</strong><small>{item.geoArea}</small></span></a>)}</div>}
                 <div className="map-legend"><span><i className="legend-product" /> Товари продавців</span><span><i className="legend-request" /> Запити покупців</span><small>Число — кількість оголошень, що відповідають пошуку.</small></div>
             </aside>{summaryArrows.up && <button type="button" className="map-summary-arrow map-summary-arrow-up" aria-label="Прокрутити картки вгору" onClick={() => summaryElement.current?.scrollBy({ top: -Math.max(120, summaryElement.current.clientHeight * .65), behavior: 'smooth' })}>↑</button>}{summaryArrows.down && <button type="button" className="map-summary-arrow map-summary-arrow-down" aria-label="Прокрутити картки вниз" onClick={() => summaryElement.current?.scrollBy({ top: Math.max(120, summaryElement.current.clientHeight * .65), behavior: 'smooth' })}>↓</button>}</div>

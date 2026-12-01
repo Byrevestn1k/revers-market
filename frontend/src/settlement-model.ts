@@ -44,11 +44,16 @@ export function matchesSettlement(item: HereItem, settlement: SelectedSettlement
 
 export async function hereRequest(endpoint: 'geocode' | 'autocomplete' | 'lookup' | 'revgeocode', parameters: Record<string, string>, signal?: AbortSignal): Promise<HereItem[]> {
     const apiKey = import.meta.env.VITE_HERE_API_KEY
-    if (!apiKey) throw new Error('Пошук адрес HERE не налаштований.')
+    if (!apiKey) throw new Error('Не вдалося знайти адресу. Спробуйте пізніше або оберіть точку на мапі.')
     const params = new URLSearchParams({ ...parameters, lang: 'uk-UA', apiKey })
     const timeout = AbortSignal.timeout(12000)
-    const response = await fetch(`https://${endpoint}.search.hereapi.com/v1/${endpoint}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
-    if (!response.ok) throw new Error('HERE тимчасово недоступний. Спробуйте ще раз.')
+    let response: Response
+    try { response = await fetch(`https://${endpoint}.search.hereapi.com/v1/${endpoint}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }) }
+    catch (error) {
+        if (signal?.aborted) throw error
+        throw new Error('Не вдалося знайти адресу. Перевірте з’єднання або оберіть точку на мапі.')
+    }
+    if (!response.ok) throw new Error('Не вдалося знайти адресу. Спробуйте ще раз або оберіть точку на мапі.')
     const result = await response.json()
     return endpoint === 'lookup' ? [result] : result.items ?? []
 }
@@ -82,7 +87,7 @@ export async function resolveSettlement(settlement: Settlement, signal?: AbortSi
     ])
     // HERE lacks hromada identity. Do not guess between namesakes in one raion.
     const ambiguous = siblings.some(other => other.code !== settlement.code && normalizePlace(other.name) === normalizePlace(settlement.name) && other.region === settlement.region && other.district === settlement.district)
-    if (ambiguous) throw new Error('У цьому районі є однойменні населені пункти. HERE потребує уточнення вулиці та будинку; центр автоматично не обрано.')
+    if (ambiguous) throw new Error('Є кілька населених пунктів із такою назвою. Уточніть адресу або оберіть точку на мапі.')
     let matches = items.filter(item => item.resultType === 'locality' && matchesSettlement(item, settlement) && item.position)
     const uniqueInRegion = siblings.filter(other => normalizePlace(other.name) === normalizePlace(settlement.name) && other.region === settlement.region).length === 1
     if (!matches.length && uniqueInRegion) {
@@ -90,7 +95,7 @@ export async function resolveSettlement(settlement: Settlement, signal?: AbortSi
         matches = fallback.filter(item => item.resultType === 'locality' && matchesSettlement(item, settlement, true) && item.position)
     }
     const unique = matches.filter((item, index) => matches.findIndex(other => other.id === item.id) === index)
-    if (unique.length !== 1) throw new Error('HERE не підтвердив однозначне місце цього населеного пункту. Уточніть адресу або вкажіть координати вручну.')
+    if (unique.length !== 1) throw new Error('Не вдалося однозначно визначити місце. Уточніть адресу або оберіть точку на мапі.')
     const item = unique[0]
     const hereDistrict = [item.address?.city, item.address?.county].find(value => value && /район|р-н/u.test(value))
     return { ...settlement, hereId: item.id, hereDistrict, coordinates: { latitude: item.position!.lat, longitude: item.position!.lng } }

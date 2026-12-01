@@ -37,8 +37,8 @@ export function lookupIpCity() {
         .then(response => response.ok ? response.json() : null).then(parseIpCity).catch(() => null)
 }
 
-export function useSearchLocation(request: Request, userId?: string, initialCity?: HomeCity, ready = true) {
-    const [city, setCity] = useState<HomeCity | null>(() => initialCity ?? savedSearchCity())
+export function useSearchLocation(request: Request, userId?: string, initialCity?: HomeCity, ready = true, preserveArea = false) {
+    const [city, setCity] = useState<HomeCity | null>(() => preserveArea ? null : initialCity ?? savedSearchCity())
     const [address, setAddress] = useState<AddressValue>({ address: '', city: city?.name ?? '', coordinates: null })
     const [busy, setBusy] = useState(false)
     const [addressBusy, setAddressBusy] = useState(false)
@@ -53,11 +53,13 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
     const remember = (next: HomeCity | null) => { try { if (next && !next.privateOrigin) localStorage.setItem(CITY_KEY, JSON.stringify(next)); else localStorage.removeItem(CITY_KEY) } catch { /* Optional storage. */ } }
     useEffect(() => {
         const version = ++operation.current
-        const fallback = initialCity ?? savedSearchCity()
+        const savedCity = savedSearchCity()
+        const fallback = preserveArea ? null : initialCity ?? savedCity
+        const preserveSelectedCity = !preserveArea && Boolean(fallback)
         setCity(fallback); setAddress({ address: '', city: fallback?.name ?? '', settlement: initialCity?.settlement, coordinates: initialCity ? { latitude: initialCity.latitude, longitude: initialCity.longitude } : null }); setSuggestion(null)
         setBusy(true); setMessage('')
         if (!ready) return () => { operation.current++ }
-        if (initialCity) { setBusy(false); return () => { operation.current++ } }
+        if (initialCity && !preserveArea) { setBusy(false); return () => { operation.current++ } }
         const current = () => version === operation.current
         const load = async () => {
             if (userId) {
@@ -68,12 +70,12 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
                     if (profile.mapLocation?.latitude != null && profile.mapLocation?.longitude != null && validCoordinates(base)) {
                         const name = profile.settlement?.name || profile.location || ''
                         const next = { name, ...base, settlement: profile.settlement ?? null }
-                        setCity(next)
+                        if (!preserveArea && !preserveSelectedCity) setCity(next)
                         setAddress({ address: 'Базова точка профілю', city: name, settlement: profile.settlement ?? null, coordinates: base })
                         setMessage('Базова точка профілю. Зміни тут діють лише для пошуку.')
                         return
                     }
-                    if (profile.location) {
+                    if (profile.location && !preserveArea && !preserveSelectedCity) {
                         const next = await resolveCity(profile.location, undefined, profile.settlement)
                         if (next && current()) { setCity(next); setAddress({ address: '', city: next.name, coordinates: null }); return }
                     }
@@ -87,7 +89,7 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
         }
         load().finally(() => { if (current()) setBusy(false) })
         return () => { operation.current++ }
-    }, [userId, initialCity?.name, initialCity?.latitude, initialCity?.longitude, ready])
+    }, [userId, initialCity?.name, initialCity?.latitude, initialCity?.longitude, ready, preserveArea])
     const chooseCity = (next: HomeCity | null) => {
         operation.current++; setBusy(false); setSuggestion(null); setCity(next); remember(next)
         setAddress({ address: '', city: next?.name ?? '', settlement: next?.settlement, coordinates: null }); setMessage(next ? 'Населений пункт змінено лише для пошуку. Оберіть адресу для пошуку поруч.' : 'Населений пункт не обрано — пошук відбуватиметься по всій Україні.')
