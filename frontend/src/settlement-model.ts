@@ -81,7 +81,7 @@ export async function resolveSettlement(settlement: Settlement, signal?: AbortSi
         findSettlements(settlement.name, signal),
     ])
     // HERE lacks hromada identity. Do not guess between namesakes in one raion.
-    const ambiguous = siblings.some(other => other.code !== settlement.code && normalizePlace(other.name) === normalizePlace(settlement.name) && other.region === settlement.region && (other.district === settlement.district || settlement.type === 'city'))
+    const ambiguous = siblings.some(other => other.code !== settlement.code && normalizePlace(other.name) === normalizePlace(settlement.name) && other.region === settlement.region && other.district === settlement.district)
     if (ambiguous) throw new Error('У цьому районі є однойменні населені пункти. HERE потребує уточнення вулиці та будинку; центр автоматично не обрано.')
     let matches = items.filter(item => item.resultType === 'locality' && matchesSettlement(item, settlement) && item.position)
     const uniqueInRegion = siblings.filter(other => normalizePlace(other.name) === normalizePlace(settlement.name) && other.region === settlement.region).length === 1
