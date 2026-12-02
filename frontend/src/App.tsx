@@ -242,7 +242,20 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [initialRegionZoom, searchCity, homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
+    const openingGroup = useRef(false)
     const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
+    useEffect(() => {
+        const map = mapInstance.current
+        if (!map || !selection?.reveal) return
+        let previousZoom = map.getZoom()
+        const onZoomEnd = () => {
+            const nextZoom = map.getZoom()
+            if (!openingGroup.current && nextZoom < previousZoom) setSelection(null)
+            previousZoom = nextZoom
+        }
+        map.on('zoomend', onZoomEnd)
+        return () => { map.off('zoomend', onZoomEnd) }
+    }, [selection?.reveal])
     const updateSummaryArrows = () => {
         const panel = summaryElement.current
         if (panel) setSummaryArrows({ up: panel.scrollTop > 2, down: panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2 })
@@ -601,6 +614,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     if (currentRequestKey.current !== initialKey || groupRequestSequence.current !== sequence) return
                     const items = result.markers as MapMarker[]
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
+                    if (items.length > 1 && items.length <= 8) {
+                        openingGroup.current = true
+                        map.once('moveend', () => { openingGroup.current = false })
+                    }
                     showGroupPreview(items, group.name, group.level)
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
                     const nextZoom = items.length > 1 && items.length <= 8 ? 19 : group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
@@ -636,8 +653,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
                     const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
                     if (node.items.length <= 8) {
-                        if (distinct) map.fitBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 19 })
-                        else map.setView(points[0], 17)
+                        openingGroup.current = true
+                        map.once('moveend', () => { openingGroup.current = false })
+                        if (distinct) map.flyToBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 19, duration: .6 })
+                        else map.flyTo(points[0], 17, { duration: .6 })
                     } else if (distinct) {
                         const bounds = L.latLngBounds(points)
                         const currentZoom = map.getZoom()

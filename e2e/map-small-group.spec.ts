@@ -57,6 +57,12 @@ for (const width of [1280, 390, 320]) for (const samePoint of [true, false]) tes
             await expect(page.locator('.map-listing-active')).toContainText(`${name} ${i}`)
             await page.waitForTimeout(1500)
         }
+        if (samePoint && width !== 390) {
+            if (await skip.isVisible()) await skip.click()
+            await page.locator('.map-canvas').getByRole('button', { name: 'Zoom out' }).click()
+            await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toHaveCount(0)
+            await expect(page.locator('.map-pin[data-kind="cluster"]').first()).toBeVisible({ timeout: 30000 })
+        }
         if (width === 390 && samePoint) {
             if (await skip.isVisible()) await skip.click()
             await page.locator('.map-listing-active').getByRole('button', { name: /Відкрити товар/ }).click()
@@ -65,6 +71,14 @@ for (const width of [1280, 390, 320]) for (const samePoint of [true, false]) tes
             await expect(page.locator('.map-canvas')).toBeVisible()
             const state = await page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}'))
             expect(state.showProducts).toBe(true); expect(state.showBuyRequests).toBe(false)
+            const regrouped = page.locator('.map-adaptive-wrap[role="button"]').filter({ has: page.locator('.map-pin[data-kind="cluster"]') }).first()
+            await expect(regrouped).toBeVisible({ timeout: 30000 })
+            if (await skip.isVisible()) await skip.click()
+            await regrouped.click()
+            await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toBeVisible()
+            await page.waitForTimeout(1500)
+            await page.locator('.map-canvas').getByRole('button', { name: 'Zoom out' }).click()
+            await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toHaveCount(0)
         }
     } finally {
         if (ids.length) await db.query('DELETE FROM products WHERE id=ANY($1::uuid[])', [ids])
