@@ -17,7 +17,10 @@ for (const legacy of process.env.MAP_PWA_LEGACY === '1' ? [true] : [false, true]
     const category=(await db.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
     const name=`QA distribution ${Date.now()}`
     const places=[
-      {city:'Рівне',code:'UA56060470010041018',lat:50.6199,lon:26.2516,count:144},
+      {city:'Рівне',code:'UA56060470010041018',lat:50.6199,lon:26.2516,count:138},
+      {city:'Здолбунів',code:'UA56060250010051586',lat:50.5206,lon:26.2425,count:2},
+      {city:'Корець',code:'UA56060310010035947',lat:50.6166,lon:27.16,count:2},
+      {city:'Клевань',code:'UA56060290010049434',lat:50.742,lon:25.977,count:2},
       {city:'Дубно',code:'UA56040110010080334',lat:50.4166,lon:25.734,count:3},
       {city:'Вараш',code:'UA56020030010034121',lat:51.3445,lon:25.8495,count:3},
       {city:'Сарни',code:'UA56080170010061049',lat:51.3379,lon:26.6019,count:3},
@@ -58,6 +61,13 @@ for (const legacy of process.env.MAP_PWA_LEGACY === '1' ? [true] : [false, true]
     await expect.poll(async()=>{const snap=await snapshot();return snap.groups.length>1 ? snap.groups.reduce((sum:number,item:{count:number})=>sum+item.count,0) : 0},{timeout:60000}).toBe(158)
     const district=page.locator('.map-geo-wrap[role="button"]').filter({hasText:'Рівненський район'});await district.press('Enter')
     await expect(page.locator('.map-result-count')).toContainText('144 із 144',{timeout:60000})
+    if(width <= 390) {
+      await expect.poll(async()=>page.locator('.map-adaptive-wrap[role="button"]').count(),{timeout:15000}).toBeGreaterThan(1)
+      await page.waitForTimeout(3000)
+      const districtSnapshot=await snapshot()
+      expect(await page.locator('.map-adaptive-wrap[role="button"]').count()).toBeGreaterThan(1)
+      expect(districtSnapshot.groups.reduce((sum:number,item:{count:number})=>sum+item.count,0)).toBeGreaterThanOrEqual(144)
+    }
     await expect(page.locator('.map-result-list .map-result').first()).toBeVisible()
     await page.reload();if(legacy){await page.evaluate(()=>navigator.serviceWorker.ready);await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true)};await expect(page.locator('.map-summary')).toHaveAttribute('aria-busy','false',{timeout:60000});if(await skip.isVisible())await skip.click()
     const restored=await snapshot();await map.scrollIntoViewIfNeeded();const box=(await map.boundingBox())!;await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2+20,{steps:5});await page.mouse.up()

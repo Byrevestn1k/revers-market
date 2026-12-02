@@ -2,8 +2,9 @@ import type { SellerProductPoint } from './map-sellers'
 
 export type MapViewport = { south: number; north: number; west: number; east: number; width: number; height: number }
 export type MapStage = 'count' | 'categories' | 'photos'
-export function geoLevelForViewport(zoom: number, viewport: Pick<MapViewport, 'south' | 'north'> | null, nationwide: boolean): 'region' | 'district' | null {
+export function geoLevelForViewport(zoom: number, viewport: (Pick<MapViewport, 'south' | 'north'> & Partial<Pick<MapViewport, 'width'>>) | null, nationwide: boolean): 'region' | 'district' | null {
     if (!nationwide || !viewport) return null
+    if (viewport.width !== undefined && viewport.width < 500 && zoom >= 8) return null
     const span = viewport.north - viewport.south
     if (zoom <= 7 && span >= 2) return 'region'
     if (zoom <= 9 && span >= .15) return 'district'

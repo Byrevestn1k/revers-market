@@ -17,6 +17,12 @@ describe('map clusters', () => {
         expect(geoLevelForViewport(6, { south: 50.5, north: 50.6 }, true)).toBeNull()
         expect(geoLevelForViewport(6, { south: 44, north: 52 }, false)).toBeNull()
     })
+    it('splits district groups into spatial markers at district zoom on narrow maps', () => {
+        expect(geoLevelForViewport(7, { south: 50, north: 51, width: 390 }, true)).toBe('district')
+        expect(geoLevelForViewport(8, { south: 50, north: 51, width: 390 }, true)).toBeNull()
+        expect(geoLevelForViewport(9, { south: 50, north: 51, width: 320 }, true)).toBeNull()
+        expect(geoLevelForViewport(8, { south: 50, north: 51, width: 800 }, true)).toBe('district')
+    })
     it('renders one filtered product or request as an individual marker at count zoom', () => {
         expect(buildMapNodes([point('product', 'product')], project, options).map(({ type, items }) => [type, items.length])).toEqual([['product', 1]])
         expect(buildMapNodes([point('request', 'buyRequest')], project, options).map(({ type, items }) => [type, items.length])).toEqual([['request', 1]])

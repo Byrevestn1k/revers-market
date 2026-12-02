@@ -304,7 +304,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const selectedIds = useMemo(() => new Set<string>(selection ? visibleResults.map((item) => item.id) : []), [selection, visibleResults])
     const stage = mapStage(zoom, viewport?.width ?? 0, viewport?.height ?? 0)
     const baseGeoLevel = geoLevelForViewport(zoom, viewport, !subscriptionId && searchScope === 'country')
-    const geoLevel = baseGeoLevel === 'region' && initialRegionZoom !== null && zoom >= initialRegionZoom ? 'district' : baseGeoLevel
+    const geoLevel = selection?.geoLevel === 'district' && viewport && viewport.width < 350 && zoom >= 7
+        ? null
+        : baseGeoLevel === 'region' && initialRegionZoom !== null && zoom >= initialRegionZoom ? 'district' : baseGeoLevel
     const groupedCount = visibleGeoGroups.reduce((sum, group) => sum + group.count, 0)
     const selectionOwner = selection && scopedMarkers.length && scopedMarkers.every(item => item.owner?.id === scopedMarkers[0].owner?.id) ? scopedMarkers[0].owner : null
     const scope = selection ? selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Обрана точка' : ''
@@ -536,8 +538,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             })
         }
     }
-    const showGroupPreview = (items: MapMarker[], label?: string) => {
-        setSelection({ ids: items.map(item => item.id), items, label }); setActiveMarkerKey(null); setResultPage(1)
+    const showGroupPreview = (items: MapMarker[], label?: string, geoLevel?: 'region' | 'district') => {
+        setSelection({ ids: items.map(item => item.id), items, label, geoLevel }); setActiveMarkerKey(null); setResultPage(1)
     }
     const openSeller = (owner: NonNullable<MapMarker['owner']>, kind: 'product' | 'buyRequest' = 'product') => {
         const points = markers.filter(item => item.owner?.id === owner.id && item.kind === kind)
@@ -597,7 +599,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     if (currentRequestKey.current !== initialKey || groupRequestSequence.current !== sequence) return
                     const items = result.markers as MapMarker[]
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
-                    showGroupPreview(items, group.name)
+                    showGroupPreview(items, group.name, group.level)
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
                     const nextZoom = group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
