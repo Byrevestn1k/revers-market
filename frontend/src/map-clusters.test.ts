@@ -40,6 +40,15 @@ describe('map clusters', () => {
         expect(nodes[0]).toMatchObject({ type: 'cluster' })
         expect(nodes[0].items).toHaveLength(2)
     })
+    it('reveals each selected listing at two shared coordinates without changing their positions', () => {
+        const points = [point('a', 'product'), point('b', 'product'), point('c', 'product', 50.46, 30.53), point('d', 'product', 50.46, 30.53)]
+        const nodes = buildMapNodes(points, project, { ...options, revealSelected: true, selectedIds: new Set(points.map(item => item.id)) })
+        expect(nodes).toHaveLength(4)
+        expect(nodes.every(node => node.type === 'product' && node.items.length === 1)).toBe(true)
+        expect(new Set(nodes.map(node => `${node.x}:${node.y}`)).size).toBe(4)
+        expect(nodes.some(node => node.displaced)).toBe(true)
+        expect(nodes.map(node => [node.items[0].id, node.latitude, node.longitude]).sort()).toEqual(points.map(item => [item.id, item.latitude, item.longitude]).sort())
+    })
     it('keeps all sellers and selected listings at the same point in one group', () => {
         for (const count of [2, 5, 20, 110]) {
             const points = Array.from({ length: count }, (_, index) => point(String(index), 'product'))

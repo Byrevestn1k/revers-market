@@ -36,6 +36,7 @@ type DetailOptions = {
     selectedIds?: ReadonlySet<string>
     reservedPoints?: Pixel[]
     expandedPoint?: string | null
+    revealSelected?: boolean
 }
 
 export function avatarInitials(owner?: SellerProductPoint['owner']) {
@@ -53,6 +54,11 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
         const first = items[0], anchor = project(first)
         const preview = type === 'cluster' ? 'count' : type === 'seller' ? 'avatar' : (first.kind === 'product' && first.photoUrl ? 'photo' : 'category')
         return { id: `${type}:${first.kind}:${first.id}`, type, preview, items, latitude: first.latitude, longitude: first.longitude, anchor, ...anchor, size: preview === 'category' ? 40 : 44, displaced: false }
+    }
+    if (options.revealSelected) {
+        const revealed = points.filter(item => selected.has(item.id))
+        for (const item of revealed) candidates.push(makeNode([item], item.kind === 'product' ? 'product' : 'request'))
+        points = points.filter(item => !selected.has(item.id))
     }
     const addAtPoint = (items: SellerProductPoint[]) => {
         const first = items[0]

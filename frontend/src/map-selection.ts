@@ -1,6 +1,6 @@
 import type { SellerProductPoint } from './map-sellers'
 
-export type MapSelection = { ownerId?: string; ids?: string[]; kind?: 'product' | 'buyRequest'; items?: SellerProductPoint[]; label?: string; geoLevel?: 'region' | 'district' }
+export type MapSelection = { ownerId?: string; ids?: string[]; kind?: 'product' | 'buyRequest'; items?: SellerProductPoint[]; label?: string; geoLevel?: 'region' | 'district'; reveal?: boolean }
 export const markerKey = (item: Pick<SellerProductPoint, 'id' | 'kind'>) => `${item.kind}:${item.id}`
 
 /** Keep the clicked group's complete membership while a zoom fetch changes the viewport. */

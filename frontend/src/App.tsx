@@ -281,7 +281,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const pending = mapQuery.trim() !== mapSearch || loadedKey !== requestKey
     const loading = fetching || pending
     const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories])
-    const visibleGeoGroups = useMemo(() => pending ? [] : geoGroups, [pending, geoGroups])
+    const visibleGeoGroups = useMemo(() => pending || selection?.reveal ? [] : geoGroups, [pending, geoGroups, selection?.reveal])
     const areaMarkers = useMemo(() => pending ? [] : subscriptionId || searchScope === 'nearby' ? markers : viewport ? markers.filter((item) => inViewport(item, viewport)) : [], [markers, viewport, pending, searchScope, subscriptionId])
     const areaProducts = useMemo(() => areaMarkers.filter((item) => item.kind === 'product'), [areaMarkers])
     const sellers = useMemo(() => groupMapSellers(areaProducts), [areaProducts])
@@ -304,7 +304,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const selectedIds = useMemo(() => new Set<string>(selection ? visibleResults.map((item) => item.id) : []), [selection, visibleResults])
     const stage = mapStage(zoom, viewport?.width ?? 0, viewport?.height ?? 0)
     const baseGeoLevel = geoLevelForViewport(zoom, viewport, !subscriptionId && searchScope === 'country')
-    const geoLevel = selection?.geoLevel === 'district' && viewport && viewport.width < 350 && zoom >= 7
+    const geoLevel = selection?.reveal || (selection?.geoLevel === 'district' && viewport && viewport.width < 350 && zoom >= 7)
         ? null
         : baseGeoLevel === 'region' && initialRegionZoom !== null && zoom >= initialRegionZoom ? 'district' : baseGeoLevel
     const groupedCount = visibleGeoGroups.reduce((sum, group) => sum + group.count, 0)
@@ -518,7 +518,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const showMarkerPreview = (item: MapMarker, fromList = false) => {
         setSelection(selectionForMarker(item, selection)); setActiveMarkerKey(markerKey(item))
         const mobileMarker = !fromList && window.matchMedia('(max-width: 760px)').matches
-        if (mobileMarker && mapInstance.current && mapElement.current) {
+        if (selection?.reveal && !fromList) {
+            // Keep the whole revealed group in view when opening one listing.
+        } else if (mobileMarker && mapInstance.current && mapElement.current) {
             const map = mapInstance.current, canvas = mapElement.current
             const plan = mapFocusPlan(item, map.getZoom(), 'marker')
             const center = map.unproject(map.project([item.latitude, item.longitude], plan.zoom).add(L.point(0, Math.max(0, canvas.clientHeight / 2 - 60))), plan.zoom)
@@ -539,7 +541,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         }
     }
     const showGroupPreview = (items: MapMarker[], label?: string, geoLevel?: 'region' | 'district') => {
-        setSelection({ ids: items.map(item => item.id), items, label, geoLevel }); setActiveMarkerKey(null); setResultPage(1)
+        setSelection({ ids: items.map(item => item.id), items, label, geoLevel, reveal: items.length > 1 && items.length <= 8 }); setActiveMarkerKey(null); setResultPage(1)
     }
     const openSeller = (owner: NonNullable<MapMarker['owner']>, kind: 'product' | 'buyRequest' = 'product') => {
         const points = markers.filter(item => item.owner?.id === owner.id && item.kind === kind)
@@ -559,9 +561,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 event.preventDefault(); event.stopPropagation(); marker.fire('click')
             })
         }
-        const points = visibleGeoGroups.length ? [] : selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
+        const points = selection?.reveal ? groupFilteredMarkers : visibleGeoGroups.length ? [] : selection && (groupOwner || groupCategory || groupQuery.trim()) ? groupFilteredMarkers.filter(item => inViewport(item, viewport)) : displayMarkers
         const nodes = buildMapNodes(points, (item) => map.latLngToContainerPoint([item.latitude, item.longitude]), {
-            zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds, expandedPoint,
+            zoom, width: viewport.width, height: viewport.height, filtered, mode: displayMode, selectedIds, expandedPoint, revealSelected: selection?.reveal,
             reservedPoints: homeLocation ? [map.latLngToContainerPoint([homeLocation.latitude, homeLocation.longitude])] : [],
         })
         for (const group of visibleGeoGroups) {
@@ -601,9 +603,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     if (!items.length) { notify('Не вдалося знайти товари цієї групи. Спробуйте ще раз.'); return }
                     showGroupPreview(items, group.name, group.level)
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
-                    const nextZoom = group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
+                    const nextZoom = items.length > 1 && items.length <= 8 ? 19 : group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
-                    if (distinct) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
+                    if (distinct && items.length > 1 && items.length <= 8) map.flyToBounds(bounds, { duration: .6, padding: [55, 55], maxZoom: nextZoom })
+                    else if (distinct) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
                     else map.flyTo([items[0].latitude, items[0].longitude], nextZoom, { duration: .6 })
                 } catch { if (currentRequestKey.current === initialKey && groupRequestSequence.current === sequence) notify('Не вдалося відкрити групу. Спробуйте ще раз.') }
             })
@@ -632,7 +635,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 if (node.type === 'cluster' || node.type === 'seller') {
                     const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
                     const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
-                    if (distinct) {
+                    if (node.items.length <= 8) {
+                        if (distinct) map.fitBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 19 })
+                        else map.setView(points[0], 17)
+                    } else if (distinct) {
                         const bounds = L.latLngBounds(points)
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
