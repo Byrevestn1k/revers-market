@@ -53,6 +53,7 @@ test('large seller group is navigable using keyboard and direct pages', async ({
     const page=await context.newPage();page.setDefaultTimeout(60000);await page.goto('/discover')
     const skip=page.getByRole('button',{name:'Пропустити вступ'}), submit=page.getByRole('region',{name:'Єдиний пошук на мапі'}).getByRole('button',{name:'Знайти',exact:true})
     await expect(submit).toBeEnabled();if(await skip.isVisible())await skip.click()
+    await expect(page.locator('.map-search-hint').filter({hasText:'Зараз застосовано'})).toContainText('Рівне',{timeout:60000})
     const city=page.getByRole('combobox',{name:'Населений пункт'});await city.click();await page.getByRole('option',{name:'Уся Україна'}).click()
     await page.getByRole('searchbox',{name:/Пошук товару/}).fill(name);await submit.click()
     await expect(page.locator('.map-result-count')).toContainText('107 результатів', {timeout:60000})

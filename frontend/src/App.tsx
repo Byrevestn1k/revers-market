@@ -71,7 +71,7 @@ type View = AppView
 type MapPoint = { latitude: number; longitude: number }
 type MapMarker = SellerProductPoint & { approximate: boolean }
 type MapGeoGroup = { id: string; level: 'region' | 'district' | 'unknown'; name: string; latitude: number; longitude: number; bounds: { south: number; north: number; west: number; east: number }; count: number; productCount: number; buyRequestCount: number }
-type MapReturnState = { searchCity?: HomeCity | null; nearbyPoint?: MapPoint | null; center: MapPoint; zoom: number; radius: number; nearbyRadius: number; geoZone: string; region: string; geoSettlement: Settlement | null; localCategoryId: string; deliveryMethod?: DeliveryMethod | ''; showProducts: boolean; showBuyRequests: boolean; mapQuery: string; mapSearch: string; searchIn: 'title' | 'all' | 'owner'; searchScope: 'city' | 'nearby' | 'area' | 'country'; resultPage: number }
+type MapReturnState = { initialRegionZoom?: number | null; searchCity?: HomeCity | null; nearbyPoint?: MapPoint | null; center: MapPoint; zoom: number; radius: number; nearbyRadius: number; geoZone: string; region: string; geoSettlement: Settlement | null; localCategoryId: string; deliveryMethod?: DeliveryMethod | ''; showProducts: boolean; showBuyRequests: boolean; mapQuery: string; mapSearch: string; searchIn: 'title' | 'all' | 'owner'; searchScope: 'city' | 'nearby' | 'area' | 'country'; resultPage: number }
 type BuyRequest = { settlementConfirmation?: string | null; deliveryCountryCode?: string | null; deliveryGeoArea?: string; deliverySettlement?: Settlement | null; id: string; title: string; description: string; photos: { url: string; alt: string }[]; countryCode?: string | null; receiptMethod?: ReceiptMethod | null; deliveryOptions?: DeliveryOption[] | null; addressVisibility?: 'private' | 'public'; mapLocationMode?: 'profile' | 'pin' | 'address' | 'approximate'; geoArea: string; settlement?: Settlement | null; category: { id: string; name: string; imageIndex?: number | null }; quantity: number; fulfilledQuantity: number; selectedQuantity: number; completedQuantity: number; remainingQuantity: number; fulfillmentMode: 'single_seller' | 'multiple_sellers'; unit: string; status: string; offerCount?: number; createdAt?: string; updatedAt?: string; coordinates: MapPoint | null; buyer?: { id: string; username: string }; price: { min: number | null; max: number | null; currency: string }; delivery: { required: boolean; preferred: string | null; address?: string | null }; deadline: string | null }
 type ApiError = Error & { fields?: string[]; status?: number; decisionId?: string }
 const API = import.meta.env.VITE_API_URL ?? ''
@@ -179,6 +179,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         try { return JSON.parse(sessionStorage.getItem('discoverMapState') ?? 'null') as MapReturnState | null ?? historyState ?? null } catch { return historyState ?? null }
     })()).current
     const subscriptionId = new URLSearchParams(window.location.search).get('demandSubscription')
+    const restoreUnfilteredCountry = Boolean(restored && restored.initialRegionZoom === undefined && restored.searchScope === 'country' && !restored.searchCity && !restored.region && !restored.geoZone && !restored.geoSettlement && !restored.localCategoryId && !restored.deliveryMethod && !restored.mapSearch && !restored.mapQuery && restored.searchIn === 'all' && restored.showProducts && restored.showBuyRequests && restored.radius === 2 && restored.nearbyRadius === 5)
     const [subscriptionResult, setSubscriptionResult] = useState<{ count: number; subscription: Partial<SubscriptionCriteria> & { category: { id: string; name: string } }; unmappedRequests: { id: string; title: string; geoArea: string; settlement: Settlement | null }[] } | null>(null)
     const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region), restored?.searchScope === 'nearby' ? restored.nearbyPoint : null, restored?.searchScope === 'nearby', restored?.searchCity)
     const [pickingPoint, setPickingPoint] = useState(false)
@@ -221,6 +222,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [searchIn, setSearchIn] = useState<'title' | 'all' | 'owner'>(() => restored?.searchIn ?? 'all')
     const [searchRevision, setSearchRevision] = useState(0)
     const [focusRevision, setFocusRevision] = useState(0)
+    const [initialRegionZoom, setInitialRegionZoom] = useState<number | null>(() => restored?.initialRegionZoom ?? null)
     const displayMode = 'sellers' as const
     const [viewport, setViewport] = useState<MapViewport | null>(null)
     const [expanded, setExpanded] = useState(false)
@@ -235,9 +237,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [resultPage, setResultPage] = useState(() => restored?.resultPage ?? 1)
     useLayoutEffect(() => {
         if (!['/discover', '/map'].includes(window.location.pathname) || subscriptionId) return
-        const state: MapReturnState = { searchCity, nearbyPoint: homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, localCategoryId: categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage }
+        const state: MapReturnState = { initialRegionZoom, searchCity, nearbyPoint: homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, localCategoryId: categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage }
         try { sessionStorage.setItem('discoverMapState', JSON.stringify(state)); window.history.replaceState({ ...(window.history.state ?? {}), mapReturn: state }, '', window.location.href) } catch { /* Search remains usable when browser storage is unavailable. */ }
-    }, [searchCity, homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
+    }, [initialRegionZoom, searchCity, homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
     const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
@@ -301,7 +303,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const visibleResults = useMemo(() => resultItems.slice((activePage - 1) * pageSize, activePage * pageSize), [resultItems, activePage, pageSize])
     const selectedIds = useMemo(() => new Set<string>(selection ? visibleResults.map((item) => item.id) : []), [selection, visibleResults])
     const stage = mapStage(zoom, viewport?.width ?? 0, viewport?.height ?? 0)
-    const geoLevel = geoLevelForViewport(zoom, viewport, !subscriptionId && searchScope === 'country')
+    const baseGeoLevel = geoLevelForViewport(zoom, viewport, !subscriptionId && searchScope === 'country')
+    const geoLevel = baseGeoLevel === 'region' && initialRegionZoom !== null && zoom >= initialRegionZoom ? 'district' : baseGeoLevel
     const groupedCount = visibleGeoGroups.reduce((sum, group) => sum + group.count, 0)
     const selectionOwner = selection && scopedMarkers.length && scopedMarkers.every(item => item.owner?.id === scopedMarkers[0].owner?.id) ? scopedMarkers[0].owner : null
     const scope = selection ? selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Обрана точка' : ''
@@ -369,7 +372,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             const activeRadius = searchScope === 'nearby' ? nearbyRadius : radius
             const params = new URLSearchParams({ latitude: String(origin.latitude), longitude: String(origin.longitude), radiusKm: String(activeRadius), zoom: String(zoom), showProducts: String(showProducts), showBuyRequests: String(showBuyRequests) })
             if (searchScope === 'nearby') params.set('nearby', 'true')
-            const initialSearch = focusRevision === 0 && (!restored || searchRevision > 0)
+            const initialSearch = focusRevision === 0 && (!restored || restoreUnfilteredCountry || searchRevision > 0)
             if (viewport && !initialSearch && searchScope !== 'nearby') for (const key of ['south', 'north', 'west', 'east'] as const) params.set(key, String(viewport[key]))
             if (searchScope === 'country') params.set('nationwide', 'true')
             const requestedGeoLevel = searchScope === 'country' && initialSearch ? 'region' : geoLevel
@@ -412,10 +415,17 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const origin = !subscriptionId && searchScope === 'city' && searchCity ? [searchCity.latitude, searchCity.longitude] as [number, number] : [49.0, 31.0] as [number, number]
                         if (!subscriptionId && !points.length && searchScope === 'city' && searchCity) map.setView(origin, 12, { animate: false })
                         else {
-                            const visiblePoints = [...points, ...(result.groups ?? [])]
-                            const bounds = visiblePoints.length ? L.latLngBounds(visiblePoints.map((item) => [item.latitude, item.longitude])) : L.latLngBounds([[44, 22], [52.5, 40.5]])
+                            const groups = result.groups ?? []
+                            const bounds = L.latLngBounds(points.map((item) => [item.latitude, item.longitude]))
+                            for (const group of groups) {
+                                bounds.extend([group.bounds.south, group.bounds.west])
+                                bounds.extend([group.bounds.north, group.bounds.east])
+                            }
+                            if (!bounds.isValid()) bounds.extend([[44, 22], [52.5, 40.5]])
                             if (!subscriptionId && searchScope === 'city') bounds.extend(origin)
-                            map.fitBounds(bounds, { padding: [55, 55], maxZoom: subscriptionId ? 12 : searchScope === 'city' ? 12 : 7, animate: false })
+                            const oneRegion = !subscriptionId && searchScope === 'country' && groups.length === 1 && groups[0].level === 'region' && (groups[0].bounds.south !== groups[0].bounds.north || groups[0].bounds.west !== groups[0].bounds.east)
+                            map.fitBounds(bounds, { padding: [55, 55], maxZoom: subscriptionId || searchScope === 'city' ? 12 : oneRegion ? 9 : 7, animate: false })
+                            setInitialRegionZoom(oneRegion ? map.getZoom() : null)
                         }
                         setFocusRevision((value) => value + 1)
                     } else if (map && searchScope === 'nearby' && homeLocation && initialSearch) {
@@ -449,11 +459,16 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         }
         map.on('moveend resize', updateViewport)
         map.on('click', () => { if (!mapElement.current?.classList.contains('map-picking-point')) setSelection(null) })
+        const element = mapElement.current
+        const markInteraction = () => setFocusRevision(value => value || 1)
+        element.addEventListener('pointerdown', markInteraction)
+        element.addEventListener('wheel', markInteraction, { passive: true })
+        element.addEventListener('keydown', markInteraction)
         mapInstance.current = map
         updateViewport()
         const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
-        observer.observe(mapElement.current)
-        return () => { groupRequestSequence.current++; observer.disconnect(); map.remove(); mapInstance.current = null; markerLayer.current = null }
+        observer.observe(element)
+        return () => { groupRequestSequence.current++; observer.disconnect(); element.removeEventListener('pointerdown', markInteraction); element.removeEventListener('wheel', markInteraction); element.removeEventListener('keydown', markInteraction); map.remove(); mapInstance.current = null; markerLayer.current = null }
     }, [])
 
     useEffect(() => {
@@ -549,7 +564,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         })
         for (const group of visibleGeoGroups) {
             const element = document.createElement('div')
-            element.className = 'map-geo-group'
+            const compact = map.getSize().x < 500
+            element.className = 'map-geo-group' + (compact ? ' map-geo-group-compact' : '')
             element.dataset.level = group.level
             const count = document.createElement('strong')
             count.textContent = String(group.count)
@@ -559,7 +575,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             kinds.textContent = `Т ${group.productCount} · З ${group.buyRequestCount}`
             element.append(count, name, kinds)
             const label = `${group.name}: ${group.count} результатів, ${group.productCount} товарів, ${group.buyRequestCount} запитів. Наблизити мапу.`
-            const marker = L.marker([group.latitude, group.longitude], { icon: L.divIcon({ className: 'map-geo-wrap', html: element, iconSize: [112, 78], iconAnchor: [56, 39] }), title: label, alt: label, keyboard: true })
+            const marker = L.marker([group.latitude, group.longitude], { icon: L.divIcon({ className: 'map-geo-wrap', html: element, iconSize: compact ? [48, 48] : [112, 78], iconAnchor: compact ? [24, 24] : [56, 39] }), title: label, alt: label, keyboard: true })
             marker.on('click', async () => {
                 const initialKey = currentRequestKey.current
                 const sequence = ++groupRequestSequence.current
@@ -585,11 +601,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     const bounds = L.latLngBounds(items.map(item => [item.latitude, item.longitude]))
                     const nextZoom = group.level === 'region' ? Math.max(map.getZoom() + 1, 9) : Math.max(map.getZoom() + 1, 10)
                     const distinct = items.some(item => item.latitude !== items[0].latitude || item.longitude !== items[0].longitude)
-                    if (distinct && map.getBoundsZoom(bounds.pad(.2)) >= nextZoom) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
-                    else {
-                        const nearest = [...items].sort((a, b) => Math.hypot(a.latitude - group.latitude, a.longitude - group.longitude) - Math.hypot(b.latitude - group.latitude, b.longitude - group.longitude))[0]
-                        map.flyTo([nearest.latitude, nearest.longitude], nextZoom, { duration: .6 })
-                    }
+                    if (distinct) map.flyToBounds(bounds.pad(.2), { duration: .6, maxZoom: nextZoom })
+                    else map.flyTo([items[0].latitude, items[0].longitude], nextZoom, { duration: .6 })
                 } catch { if (currentRequestKey.current === initialKey && groupRequestSequence.current === sequence) notify('Не вдалося відкрити групу. Спробуйте ще раз.') }
             })
             marker.addTo(layer); enableMarkerKeyboard(marker, label)
