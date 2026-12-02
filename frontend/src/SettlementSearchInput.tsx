@@ -3,7 +3,7 @@ import type { HomeCity } from './search-location-model'
 import SettlementPicker from './SettlementPicker'
 import { resolveSettlement, type Settlement } from './settlement-model'
 
-export default function SettlementSearchInput({ value, onChange, onRegionChange, onSelectStart }: { value: HomeCity | null; onChange: (value: HomeCity | null) => void; onRegionChange?: (region: string | null) => void; onSelectStart?: () => void }) {
+export default function SettlementSearchInput({ value, onChange, onRegionChange, onSelectStart, region }: { region?: string; value: HomeCity | null; onChange: (value: HomeCity | null) => void; onRegionChange?: (region: string | null) => void; onSelectStart?: () => void }) {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [regionName, setRegionName] = useState('')
@@ -23,5 +23,5 @@ export default function SettlementSearchInput({ value, onChange, onRegionChange,
         finally { if (current === operation.current) setBusy(false) }
     }
     const changeRegion = (region: string | null) => { setRegionName(region ?? ''); onRegionChange?.(region) }
-    return <div className="map-search-mode map-settlement-search"><SettlementPicker value={value?.settlement} legacyName={value?.name ?? regionName} onChange={choose} onRegionChange={changeRegion} disabled={busy} allowNationwide />{(busy || error) && <small role="status">{busy ? 'Визначаємо місце…' : error}</small>}</div>
+    return <div className="map-search-mode map-settlement-search"><SettlementPicker value={value?.settlement} legacyName={value?.name ?? (region !== undefined ? region ? `Вся ${region}` : '' : regionName)} onChange={choose} onRegionChange={changeRegion} disabled={busy} allowNationwide />{(busy || error) && <small role="status">{busy ? 'Визначаємо місце…' : error}</small>}</div>
 }

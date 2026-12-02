@@ -48,17 +48,22 @@ test('large seller group is navigable using keyboard and direct pages', async ({
     const category=(await db.query("SELECT id FROM categories WHERE code='grains'")).rows[0].id
     const name=`QA group ${Date.now()}`
     const inserted=await db.query("INSERT INTO products(owner_id,category_id,title,description,quantity,unit,price,currency,delivery_mode,geo_zone,status,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) SELECT $1,$2,$3 || ' ' || n,'QA',1,'kg',10,'UAH','pickup','Рівне','active',ST_SetSRID(ST_MakePoint(26.2516,50.6199),4326)::geography,$4,'Рівне','owner' FROM generate_series(1,105) n RETURNING id",[user,category,name,code]);ids=inserted.rows.map(row=>row.id)
+    const other=await db.query("INSERT INTO products(owner_id,category_id,title,description,quantity,unit,price,currency,delivery_mode,geo_zone,status,public_location,public_settlement_code,public_settlement_name,public_settlement_confirmation) SELECT $1,$2,$3 || ' інша область ' || n,'QA',1,'kg',10,'UAH','pickup','Луцьк','active',ST_SetSRID(ST_MakePoint(25.325,50.747),4326)::geography,'UA07080170010083384','Луцьк','owner' FROM generate_series(1,2) n RETURNING id",[user,category,name]);ids.push(...other.rows.map(row=>row.id))
     const activeCount=(await (await context.request.get('/api/profile/me')).json()).profile.statistics.listingsCount
     const page=await context.newPage();page.setDefaultTimeout(60000);await page.goto('/discover')
     const skip=page.getByRole('button',{name:'Пропустити вступ'}), submit=page.getByRole('region',{name:'Єдиний пошук на мапі'}).getByRole('button',{name:'Знайти',exact:true})
     await expect(submit).toBeEnabled();if(await skip.isVisible())await skip.click()
+    const city=page.getByRole('combobox',{name:'Населений пункт'});await city.click();await page.getByRole('option',{name:'Уся Україна'}).click()
     await page.getByRole('searchbox',{name:/Пошук товару/}).fill(name);await submit.click()
+    await expect(page.locator('.map-result-count')).toContainText('107 результатів', {timeout:60000})
+
     const seller=page.locator('.map-adaptive-wrap[role="button"]').and(page.getByRole('button',{name:/105 товарів/})).first()
-    const territory=page.locator('.map-geo-wrap[role="button"]').first()
+    const territory=page.locator('.map-geo-wrap[role="button"]').filter({hasText:'105'}).first()
     await expect(territory.or(seller).first()).toBeVisible({timeout:60000})
     if(await territory.isVisible()){await territory.focus();await page.keyboard.press('Enter')}
     else {await seller.focus();await page.keyboard.press('Space')}
-    await expect(page.locator('.map-result-count')).toContainText('105 із 105')
+    await expect(page.locator('.map-result-count')).toContainText('У вибраній групі: 105 із 105')
+    await expect(page.locator('.market-section-title span')).toHaveText(/107 оголошень у всіх територіальних групах|105 товарів/)
     await expect(page.locator('.map-seller-profile')).toContainText(account.username)
     await expect(page.locator('.map-seller-profile')).toContainText(`${activeCount} оголошень`)
     const pages=page.getByRole('combobox',{name:'Сторінка оголошень'});await expect(pages).toBeVisible()

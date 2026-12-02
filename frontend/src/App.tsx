@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { ConvertedPrice, CurrencySelector, useRateSet, releaseRateSet } from './product-currency'
-import { FormEvent, isValidElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -71,7 +71,7 @@ type View = AppView
 type MapPoint = { latitude: number; longitude: number }
 type MapMarker = SellerProductPoint & { approximate: boolean }
 type MapGeoGroup = { id: string; level: 'region' | 'district' | 'unknown'; name: string; latitude: number; longitude: number; bounds: { south: number; north: number; west: number; east: number }; count: number; productCount: number; buyRequestCount: number }
-type MapReturnState = { center: MapPoint; zoom: number; radius: number; nearbyRadius: number; geoZone: string; region: string; geoSettlement: Settlement | null; localCategoryId: string; deliveryMethod?: DeliveryMethod | ''; showProducts: boolean; showBuyRequests: boolean; mapQuery: string; mapSearch: string; searchIn: 'title' | 'all' | 'owner'; searchScope: 'city' | 'nearby' | 'area' | 'country'; resultPage: number }
+type MapReturnState = { searchCity?: HomeCity | null; nearbyPoint?: MapPoint | null; center: MapPoint; zoom: number; radius: number; nearbyRadius: number; geoZone: string; region: string; geoSettlement: Settlement | null; localCategoryId: string; deliveryMethod?: DeliveryMethod | ''; showProducts: boolean; showBuyRequests: boolean; mapQuery: string; mapSearch: string; searchIn: 'title' | 'all' | 'owner'; searchScope: 'city' | 'nearby' | 'area' | 'country'; resultPage: number }
 type BuyRequest = { settlementConfirmation?: string | null; deliveryCountryCode?: string | null; deliveryGeoArea?: string; deliverySettlement?: Settlement | null; id: string; title: string; description: string; photos: { url: string; alt: string }[]; countryCode?: string | null; receiptMethod?: ReceiptMethod | null; deliveryOptions?: DeliveryOption[] | null; addressVisibility?: 'private' | 'public'; mapLocationMode?: 'profile' | 'pin' | 'address' | 'approximate'; geoArea: string; settlement?: Settlement | null; category: { id: string; name: string; imageIndex?: number | null }; quantity: number; fulfilledQuantity: number; selectedQuantity: number; completedQuantity: number; remainingQuantity: number; fulfillmentMode: 'single_seller' | 'multiple_sellers'; unit: string; status: string; offerCount?: number; createdAt?: string; updatedAt?: string; coordinates: MapPoint | null; buyer?: { id: string; username: string }; price: { min: number | null; max: number | null; currency: string }; delivery: { required: boolean; preferred: string | null; address?: string | null }; deadline: string | null }
 type ApiError = Error & { fields?: string[]; status?: number; decisionId?: string }
 const API = import.meta.env.VITE_API_URL ?? ''
@@ -180,12 +180,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     })()).current
     const subscriptionId = new URLSearchParams(window.location.search).get('demandSubscription')
     const [subscriptionResult, setSubscriptionResult] = useState<{ count: number; subscription: Partial<SubscriptionCriteria> & { category: { id: string; name: string } }; unmappedRequests: { id: string; title: string; geoArea: string; settlement: Settlement | null }[] } | null>(null)
-    const restoringLocation = useRef(Boolean(restored))
-    const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region))
+    const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region), restored?.searchScope === 'nearby' ? restored.nearbyPoint : null, restored?.searchScope === 'nearby', restored?.searchCity)
     const [pickingPoint, setPickingPoint] = useState(false)
     const searchCity = location.city
     const homeLocation = useMemo(() => validCoordinates(location.address.coordinates) ? { ...location.address.coordinates, city: location.address.city } : null, [location.address])
-    const [searchScope, setSearchScope] = useState<'city' | 'nearby' | 'area' | 'country'>(() => restored?.searchScope ?? 'city')
+    const [searchScope, setSearchScope] = useState<'city' | 'nearby' | 'area' | 'country'>(() => restored?.searchScope ?? (searchCity ? 'city' : 'country'))
     const [geoInputMode, setGeoInputMode] = useState<'area' | 'nearby'>(() => restored?.searchScope === 'nearby' ? 'nearby' : 'area')
     const mapElement = useRef<HTMLDivElement>(null)
     const mapInstance = useRef<L.Map | null>(null)
@@ -234,11 +233,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [groupQuery, setGroupQuery] = useState('')
     const [activeMarkerKey, setActiveMarkerKey] = useState<string | null>(null)
     const [resultPage, setResultPage] = useState(() => restored?.resultPage ?? 1)
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!['/discover', '/map'].includes(window.location.pathname) || subscriptionId) return
-        const state: MapReturnState = { center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, localCategoryId: categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage }
+        const state: MapReturnState = { searchCity, nearbyPoint: homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, localCategoryId: categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage }
         try { sessionStorage.setItem('discoverMapState', JSON.stringify(state)); window.history.replaceState({ ...(window.history.state ?? {}), mapReturn: state }, '', window.location.href) } catch { /* Search remains usable when browser storage is unavailable. */ }
-    }, [center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
+    }, [searchCity, homeLocation, center, zoom, radius, nearbyRadius, geoZone, region, geoSettlement, categoryId, deliveryMethod, showProducts, showBuyRequests, mapQuery, mapSearch, searchIn, searchScope, resultPage, subscriptionId])
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
     const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
@@ -269,9 +268,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [])
     const [sellerProfile, setSellerProfile] = useState<PublicProfile | null>(null)
     const [sellerProfileLoading, setSellerProfileLoading] = useState(false)
-    useEffect(() => { if (restoringLocation.current) { restoringLocation.current = false; return }; setSelection(null); setGeoZone(''); if (searchCity) setRegion(''); setGeoSettlement(null); setFocusRevision(0); setSearchScope(searchCity ? 'city' : 'country') }, [searchCity?.name, searchCity?.settlement?.code, searchCity?.latitude, searchCity?.longitude])
+    const searchCityKey = JSON.stringify([searchCity?.name, searchCity?.settlement?.code, searchCity?.latitude, searchCity?.longitude])
+    const previousSearchCity = useRef(searchCityKey)
+    useEffect(() => { if (previousSearchCity.current === searchCityKey) return; previousSearchCity.current = searchCityKey; setSelection(null); setGeoZone(''); if (searchCity) setRegion(''); setGeoSettlement(null); setFocusRevision(0); setSearchScope(searchCity ? 'city' : 'country') }, [searchCityKey])
     const filtered = Boolean(subscriptionId || categoryId || mapSearch || deliveryMethod)
-    const searchOrigin = searchScope === 'nearby' ? homeLocation ?? searchCity ?? center : searchCity ?? center
+    const searchOrigin = searchScope === 'nearby' ? homeLocation ?? center : searchCity ?? center
     const requestKey = subscriptionId ? JSON.stringify([subscriptionId, searchRevision]) : JSON.stringify([searchScope, searchCity?.name ?? '', searchCity?.settlement?.code ?? '', searchOrigin.latitude, searchOrigin.longitude, homeLocation?.latitude, homeLocation?.longitude, radius, nearbyRadius, location.busy, showProducts, showBuyRequests, categoryId, deliveryMethod, geoZone, region, geoSettlement?.code, mapSearch, searchIn, searchRevision, center.latitude, center.longitude, zoom, viewport?.south, viewport?.north, viewport?.west, viewport?.east])
     const currentRequestKey = useRef(requestKey)
     currentRequestKey.current = requestKey
@@ -360,7 +361,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [expanded])
 
     useEffect(() => {
-        if (!subscriptionId && (!viewport || location.busy)) return
+        if (!subscriptionId && (!viewport || location.busy || (searchScope === 'nearby' && !homeLocation))) return
         const controller = new AbortController()
         setLoading(true); setError('')
         const timer = window.setTimeout(async () => {
@@ -665,12 +666,12 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 <form className="map-search-row" role="search" onSubmit={(event) => { event.preventDefault(); if (geoInputMode === 'area') runSearch('city'); else if (homeLocation) runSearch('nearby'); else notify('\u041e\u0431\u0435\u0440\u0456\u0442\u044c \u0442\u043e\u0447\u043a\u0443 \u043f\u043e\u0448\u0443\u043a\u0443.') }}>
                     <label className="map-search-main"><span>{searchIn === 'owner' ? 'Продавець або покупець' : geoInputMode === 'nearby' ? 'Пошук товару поруч' : region ? 'Пошук товару в області' : searchCity ? 'Пошук товару в місті' : 'Пошук товару по Україні'}</span><input type="search" value={mapQuery} maxLength={160} onChange={(event) => { setMapQuery(event.target.value); setSelection(null) }} placeholder={searchIn === 'owner' ? 'Ім’я або логін' : 'Наприклад, велосипед Trek'} /></label>
                     <CategoryPicker categories={categories} value={categoryId} onChange={chooseCategory} allowAll className="map-search-category" label="Категорія" />
-                    {geoInputMode === 'area' && <SettlementSearchInput value={searchCity} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />}
+                    {geoInputMode === 'area' && <SettlementSearchInput region={region} value={searchCity} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} onRegionChange={nextRegion => { setRegion(nextRegion ?? ''); setGeoSettlement(null); setFocusRevision(0); if (nextRegion) location.chooseCity(null) }} />}
                     {geoInputMode === 'area' && searchCity && <label className="map-search-radius"><span>За межі міста: <b>{radius} км</b><input type="number" min="1" max="100" value={radius} aria-label="Кілометри за межі міста" onChange={(event) => { const value = Math.max(1, Math.min(100, Number(event.target.value) || 1)); setRadius(value); setSearchScope('city'); setSelection(null) }} /></span><input type="range" min="1" max="100" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSearchScope('city'); setSelection(null) }} /></label>}
                     {geoInputMode === 'area' && <button type="submit" className="primary-button" disabled={location.busy}>Знайти</button>}
                 </form>
                 {geoInputMode === 'nearby' && <SearchLocationControls location={location} pickingPoint={pickingPoint} onPickPoint={() => setPickingPoint(value => !value)} hideCity nearbyRadius={nearbyRadius} setNearbyRadius={value => { setNearbyRadius(value); if (searchScope === 'nearby') { setFocusRevision(0); setSelection(null) } }} onNearby={() => runSearch('nearby')} nearbyDisabled={location.busy || !homeLocation} nearbyTitle={homeLocation ? 'Найближчі товари з центром біля будиночка' : 'Оберіть адресу, поставте точку на мапі або натисніть «Моє місце»'} />}
-                <p className="map-search-hint" role="status">Зараз застосовано: {searchScope === 'nearby' ? `Поруч з будиночком у радіусі ${nearbyRadius} км.` : searchScope === 'city' ? `Пошук у ${searchCity?.name} і до ${radius} км за межами міста.` : searchScope === 'country' ? region ? `Пошук у всій області: ${region}.` : 'Місто не обрано — пошук по всій Україні.' : 'Пошук у видимій області та вибраному радіусі.'}{!loading && searchScope !== 'area' && ` Знайдено оголошень: ${visibleGeoGroups.length ? groupedCount : markers.length}.`}{searchCity && !homeLocation && ' Для пошуку поруч оберіть адресу або поставте точку на мапі.'}</p>
+                <p className="map-search-hint" role="status">Зараз застосовано: {searchScope === 'nearby' ? homeLocation ? `Поруч з будиночком у радіусі ${nearbyRadius} км.` : 'Оберіть точку для пошуку поруч повторно.' : searchScope === 'city' ? `Пошук у ${searchCity?.name} і до ${radius} км за межами міста.` : searchScope === 'country' ? region ? `Пошук у всій області: ${region}.` : 'Місто не обрано — пошук по всій Україні.' : 'Пошук у видимій області та вибраному радіусі.'}{!loading && searchScope !== 'area' && ` Знайдено оголошень у поточному пошуку: ${visibleGeoGroups.length ? groupedCount : markers.length}.`}{searchCity && !homeLocation && ' Для пошуку поруч оберіть адресу або поставте точку на мапі.'}</p>
                 <div className="map-filter-row">
                     <div className="map-toggles"><label><input type="checkbox" checked={showProducts} onChange={(event) => { setShowProducts(event.target.checked); setSelection(null) }} /> Продавці</label><label><input type="checkbox" checked={showBuyRequests} onChange={(event) => { setShowBuyRequests(event.target.checked); setSelection(null) }} /> Запити покупців</label></div>
                     <label className="map-delivery-filter">Спосіб отримання<select value={deliveryMethod} onChange={event => setDeliveryMethod(event.target.value as DeliveryMethod | '')}><option value="">Усі способи</option><option value="SELF_PICKUP">Самовивіз</option><option value="SELLER_DELIVERY">Доставка продавцем</option><option value="POSTAL_DELIVERY">Поштова доставка</option><option value="FLEXIBLE">Можна домовитися</option></select></label>
@@ -700,7 +701,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>Місце профілю: {sellerProfile.exactAddress || sellerProfile.location || 'не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : visibleGeoGroups.length ? groupedCount + ' оголошень' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
-                <p className="map-result-count">{selection ? `${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                <p className="map-result-count">{selection ? `У вибраній групі: ${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
                 {selection && scopedMarkers.length > 1 && <details className="map-group-filters"><summary>Пошук і фільтри в цій точці</summary>
                     <label>Пошук у групі<input value={groupQuery} onChange={event => setGroupQuery(event.target.value)} placeholder="Назва товару" /></label>
                     <label>Автор<select value={groupOwner} onChange={event => { setGroupOwner(event.target.value); setGroupCategory('') }}><option value="">Усі автори</option>{groupOwners.map(owner => <option key={owner.id} value={owner.id}>{owner.nickname || owner.username}</option>)}</select></label>
@@ -1229,6 +1230,7 @@ function AppContent() {
     if (productRoute) return detailShell(<ProductPage id={decodeURIComponent(productRoute[1])} user={user} onAccount={returnPath => beginAuth(returnPath)} onCreate={() => beginAuth(undefined, true)} onChat={(product) => startListingChat('products', product)} onEdit={openProductEdit} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} />)
     if (buyRequestRoute) return detailShell(authReady ? <BuyRequestPage id={decodeURIComponent(buyRequestRoute[1])} user={user} mine={mine} notify={notify} onAccount={returnPath => beginAuth(returnPath)} onCreate={() => beginAuth(undefined, true)} onChat={(item) => startListingChat('buy-requests', item)} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} /> : <div className="loading" role="status">Завантажуємо запит…</div>)
     if (profileRoute) return detailShell(<PublicProfilePage username={decodeURIComponent(profileRoute[1])} user={user} categories={categories} onAccount={() => beginAuth()} onCreate={() => beginAuth('/my/products/new', true)} favoriteKeys={favoriteKeys} onFavorite={toggleFavorite} />)
+    if (!authReady && (view === 'find' || view === 'map')) return <div className="loading" role="status">Завантажуємо мапу…</div>
     const protectedView = viewForPath(path)
     if (!user && authReady && protectedView && !['find', 'products', 'map'].includes(protectedView)) return <div className="public-mobile-shell"><main className="public-detail-page"><nav className="breadcrumbs" aria-label="Навігаційний шлях"><a href="/discover">Головна</a><span><i>›</i><b aria-current="page">Потрібен вхід</b></span></nav><section className="empty-state" role="alert"><span>♙</span><h1>Увійдіть, щоб відкрити цю сторінку</h1><p>Після входу ви повернетеся до вибраного розділу.</p><button className="primary-button" onClick={() => beginAuth()}>Увійти або зареєструватися</button></section></main>{guestNavigation}</div>
     if (!user) {

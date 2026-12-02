@@ -37,9 +37,9 @@ export function lookupIpCity() {
         .then(response => response.ok ? response.json() : null).then(parseIpCity).catch(() => null)
 }
 
-export function useSearchLocation(request: Request, userId?: string, initialCity?: HomeCity, ready = true, preserveArea = false) {
-    const [city, setCity] = useState<HomeCity | null>(() => preserveArea ? null : initialCity ?? savedSearchCity())
-    const [address, setAddress] = useState<AddressValue>({ address: '', city: city?.name ?? '', coordinates: null })
+export function useSearchLocation(request: Request, userId?: string, initialCity?: HomeCity, ready = true, preserveArea = false, restoredPoint?: Coordinates | null, restoreNearby = false, restoredCity?: HomeCity | null) {
+    const [city, setCity] = useState<HomeCity | null>(() => preserveArea ? null : restoredCity !== undefined ? restoredCity : initialCity ?? savedSearchCity())
+    const [address, setAddress] = useState<AddressValue>({ address: restoredPoint ? 'Точка пошуку' : '', city: city?.name ?? '', coordinates: validCoordinates(restoredPoint) ? restoredPoint : null })
     const [busy, setBusy] = useState(false)
     const [addressBusy, setAddressBusy] = useState(false)
     const [message, setMessage] = useState('')
@@ -54,9 +54,9 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
     useEffect(() => {
         const version = ++operation.current
         const savedCity = savedSearchCity()
-        const fallback = preserveArea ? null : initialCity ?? savedCity
+        const fallback = preserveArea ? null : restoredCity !== undefined ? restoredCity : initialCity ?? savedCity
         const preserveSelectedCity = !preserveArea && Boolean(fallback)
-        setCity(fallback); setAddress({ address: '', city: fallback?.name ?? '', settlement: initialCity?.settlement, coordinates: initialCity ? { latitude: initialCity.latitude, longitude: initialCity.longitude } : null }); setSuggestion(null)
+        setCity(fallback); setAddress({ address: restoredPoint ? 'Точка пошуку' : '', city: fallback?.name ?? '', settlement: initialCity?.settlement, coordinates: validCoordinates(restoredPoint) ? restoredPoint : !restoreNearby && initialCity ? { latitude: initialCity.latitude, longitude: initialCity.longitude } : null }); setSuggestion(null)
         setBusy(true); setMessage('')
         if (!ready) return () => { operation.current++ }
         if (initialCity && !preserveArea) { setBusy(false); return () => { operation.current++ } }
@@ -70,14 +70,14 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
                     if (profile.mapLocation?.latitude != null && profile.mapLocation?.longitude != null && validCoordinates(base)) {
                         const name = profile.settlement?.name || profile.location || ''
                         const next = { name, ...base, settlement: profile.settlement ?? null }
-                        if (!preserveArea && !preserveSelectedCity) setCity(next)
-                        setAddress({ address: 'Базова точка профілю', city: name, settlement: profile.settlement ?? null, coordinates: base })
-                        setMessage('Базова точка профілю. Зміни тут діють лише для пошуку.')
+                        if (!preserveArea && !preserveSelectedCity && !restoreNearby) setCity(next)
+                        if (!restoreNearby) setAddress({ address: 'Базова точка профілю', city: name, settlement: profile.settlement ?? null, coordinates: base })
+                        if (!restoreNearby) setMessage('Базова точка профілю. Зміни тут діють лише для пошуку.')
                         return
                     }
-                    if (profile.location && !preserveArea && !preserveSelectedCity) {
+                    if (profile.location && !preserveArea && !preserveSelectedCity && !restoreNearby) {
                         const next = await resolveCity(profile.location, undefined, profile.settlement)
-                        if (next && current()) { setCity(next); setAddress({ address: '', city: next.name, coordinates: null }); return }
+                        if (next && current()) { setCity(next); if (!restoreNearby) setAddress({ address: '', city: next.name, coordinates: null }); return }
                     }
                 } catch { if (current()) setMessage('Не вдалося завантажити адресу профілю. Можна обрати її для пошуку вручну.') }
             }
