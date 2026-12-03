@@ -229,7 +229,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [searchRevision, setSearchRevision] = useState(0)
     const [focusRevision, setFocusRevision] = useState(0)
     const [initialRegionZoom, setInitialRegionZoom] = useState<number | null>(() => restored?.initialRegionZoom ?? null)
-    const displayMode = 'sellers' as const
+    const displayMode: 'sellers' | 'products' = mapSearch.trim() && searchIn !== 'owner' ? 'products' : 'sellers'
     const [viewport, setViewport] = useState<MapViewport | null>(null)
     const [expanded, setExpanded] = useState(false)
     const [expandedFilters, setExpandedFilters] = useState(false)
@@ -331,7 +331,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         if (selection && viewport) for (const item of scopedMarkers) if (inViewport(item, viewport)) points.set(markerKey(item), item)
         return [...points.values()]
     }, [areaMarkers, scopedMarkers, selection, viewport])
-    const showSellerList = !selection && (displayMode === 'sellers' || (displayMode === 'adaptive' && !filtered))
+    const showSellerList = !selection && displayMode === 'sellers'
     const groupFilteredMarkers = useMemo(() => scopedMarkers.filter(item => !selection || ((!groupOwner || item.owner?.id === groupOwner) && (!groupCategory || categoryTrail(categories, item.category.id, categoryById).some(category => category.id === groupCategory)) && (!groupQuery.trim() || item.title.toLocaleLowerCase('uk-UA').includes(groupQuery.trim().toLocaleLowerCase('uk-UA'))))), [scopedMarkers, selection, groupOwner, groupCategory, groupQuery, categories, categoryById])
     const resultItems = useMemo(() => showSellerList ? [...sellers, ...areaMarkers.filter((item) => item.kind === 'buyRequest')] : groupFilteredMarkers, [showSellerList, sellers, areaMarkers, groupFilteredMarkers])
     const groupOwners = useMemo(() => [...new Map(scopedMarkers.filter(item => item.owner).map(item => [item.owner!.id, item.owner!])).values()], [scopedMarkers])
@@ -836,7 +836,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     {sellerProfileLoading ? <p>Завантажуємо профіль продавця…</p> : sellerProfile && <><div>{renderAvatar(sellerProfile)}<span><strong>{sellerProfile.nickname || sellerProfile.username}</strong><small>@{sellerProfile.username}</small></span></div>{sellerProfile.bio && <p>{sellerProfile.bio}</p>}<small>Місце профілю: {sellerProfile.exactAddress || sellerProfile.location || 'не вказано'}</small><small>{sellerProfile.statistics.listingsCount} оголошень · {sellerProfile.sellerRating.count ? `рейтинг ${sellerProfile.sellerRating.average}` : 'ще без відгуків'}</small><button type="button" className="outline-button compact" onClick={() => openProfile(sellerProfile.username)}>Відкрити профіль →</button></>}
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : visibleGeoGroups.length ? groupedCount + ' оголошень' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
-                <p className="map-result-count">{selection ? `У вибраній групі: ${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                <p className="map-result-count">{selection ? `У вибраній групі: ${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : showSellerList ? sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів' : `${areaProducts.length} товарів · ${areaMarkers.length - areaProducts.length} запитів`}</p>
                 {selection && scopedMarkers.length > 100 && <section className="map-large-group-notice" aria-label="Велика група оголошень">
                     <p>{selectionOwner && scopedMarkers.every(item => item.kind === 'product')
                         ? `У цього продавця ${scopedMarkers.length} оголошень. Щоб не перевантажувати карту, ми показуємо їх списком. Перегляньте товари нижче або відкрийте профіль продавця.`
