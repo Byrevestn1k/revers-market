@@ -604,7 +604,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         layer.clearLayers(); markerElements.current.clear()
         if (pickingPoint) {
             if (pointDraft) {
-                const marker = L.marker([pointDraft.latitude, pointDraft.longitude], { draggable: true, zIndexOffset: 2000, title: 'Перемістіть точку пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<span>⌂</span>', iconSize: [32, 42], iconAnchor: [16, 40] }) })
+                const marker = L.marker([pointDraft.latitude, pointDraft.longitude], { draggable: true, zIndexOffset: 2000, title: 'Перемістіть точку пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true"><path d="M16 40C13 34 2 23 2 15a14 14 0 0 1 28 0c0 8-11 19-14 25Z" fill="#087b3b" stroke="white" stroke-width="2"/><path d="M9 15.3 16 9l7 6.3h-2v6h-4v-4h-2v4h-4v-6Z" fill="white"/></svg>', iconSize: [32, 42], iconAnchor: [16, 40] }) })
                 marker.on('dragend', () => { const point = marker.getLatLng().wrap(); setPointDraft({ latitude: Number(point.lat.toFixed(6)), longitude: Number(point.lng.toFixed(6)) }) })
                 marker.addTo(layer)
             }
@@ -714,7 +714,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.addTo(layer); enableMarkerKeyboard(marker, label)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
-        if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<span>⌂</span>', iconSize: [32, 42], iconAnchor: [16, 40] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
+        if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true"><path d="M16 40C13 34 2 23 2 15a14 14 0 0 1 28 0c0 8-11 19-14 25Z" fill="#087b3b" stroke="white" stroke-width="2"/><path d="M9 15.3 16 9l7 6.3h-2v6h-4v-4h-2v4h-4v-6Z" fill="white"/></svg>', iconSize: [32, 42], iconAnchor: [16, 40] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
     }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
 
     const highlight = (ids: string[], active: boolean) => {

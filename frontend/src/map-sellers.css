@@ -186,8 +186,8 @@
 .map-point-picker-actions button { pointer-events: auto; min-height: 44px; }
 .map-point-picker-close { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 44px; border: 1px solid #c9ded0; border-radius: 50%; background: #fff; color: #24423a; font-size: 28px; }
 .map-point-picker-actions .primary-button { position: absolute; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); white-space: nowrap; box-shadow: 0 2px 10px #102c3655; }
-.search-point-pin { display: grid; place-items: center; width: 32px; height: 32px; border: 3px solid white; border-radius: 50% 50% 50% 0; background: #087b3b; color: white; box-shadow: 0 2px 6px #102c3677; transform-origin: center; }
-.search-point-pin span { display: block; font-size: 19px; font-weight: 700; line-height: 1; }
+.search-point-pin { background: transparent; border: 0; }
+.search-point-pin svg { display: block; filter: drop-shadow(0 2px 3px #102c3677); }
 .map-picking-point .leaflet-marker-icon, .map-picking-point .leaflet-marker-shadow, .map-picking-point .leaflet-interactive { pointer-events: none !important; }
 
 .map-adaptive-wrap:focus-visible .map-pin, .map-geo-wrap:focus-visible .map-geo-group { outline: 3px solid #e3c06b; outline-offset: 3px; }
