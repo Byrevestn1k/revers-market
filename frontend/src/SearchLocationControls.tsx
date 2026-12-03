@@ -108,7 +108,7 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
         operation.current++
         setBusy(false); setSuggestion(null)
         setAddress({ address: 'Точка на мапі', city: '', coordinates })
-        setMessage('Точку пошуку встановлено. Оберіть радіус і натисніть «Знайти поруч». Профіль не змінено.')
+        setMessage('Точку пошуку встановлено. Оберіть радіус і натисніть «Застосувати». Профіль не змінено.')
     }
     const locate = () => {
         const version = ++operation.current
@@ -135,30 +135,18 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
     return { city, address, busy: busy || addressBusy, message, suggestion, chooseCity, cancelPendingLocation, changeAddress, choosePoint, locate, setAddressBusy: addressBusyChanged, dismissSuggestion: () => setSuggestion(null) }
 }
 
-export default function SearchLocationControls({ location, nearbyRadius, setNearbyRadius, onNearby, nearbyDisabled, nearbyTitle, hideCity = false, pickingPoint = false, onPickPoint }: { location: ReturnType<typeof useSearchLocation>; nearbyRadius: number; setNearbyRadius: (value: number) => void; onNearby: () => void; nearbyDisabled: boolean; nearbyTitle: string; hideCity?: boolean; pickingPoint?: boolean; onPickPoint?: () => void }) {
+export default function SearchLocationControls({ location, nearbyRadius, setNearbyRadius, hideCity = false, pickingPoint = false, onPickPoint }: { location: ReturnType<typeof useSearchLocation>; nearbyRadius: number; setNearbyRadius: (value: number) => void; hideCity?: boolean; pickingPoint?: boolean; onPickPoint?: () => void }) {
     const { city, address, busy, message, suggestion } = location
-    const [addressRequest, setAddressRequest] = useState(0)
-    const [nearbyMessage, setNearbyMessage] = useState('')
-    const findNearby = () => {
-        if (!validCoordinates(address.coordinates)) {
-            setNearbyMessage('Оберіть адресу й застосуйте її, потім натисніть «Знайти поруч». Або скористайтеся кнопкою «Моє місце».')
-            setAddressRequest(value => value + 1)
-            return
-        }
-        setNearbyMessage(''); onNearby()
-    }
     return <div className={'map-location-group ' + (hideCity ? 'hide-city' : '')}>
         <div className="map-city-controls">
             <label className="map-search-radius map-nearby-radius"><span>Радіус: <b>{nearbyRadius} км</b></span><input type="range" min="1" max="20" step="1" value={nearbyRadius} onChange={(event) => setNearbyRadius(Number(event.target.value))} /></label>
             {!hideCity && <SettlementSearchInput value={city} onChange={location.chooseCity} onSelectStart={location.cancelPendingLocation} />}
-            <div className="map-search-address"><span>Адреса пошуку</span><AddressInput value={address} onChange={location.changeAddress} onBusyChange={location.setAddressBusy} name="searchAddress" openRequest={addressRequest} /></div>
+            <div className="map-search-address"><span>Адреса пошуку</span><AddressInput value={address} onChange={location.changeAddress} onBusyChange={location.setAddressBusy} name="searchAddress" /></div>
             <button type="button" className="outline-button" onClick={location.locate} disabled={busy}>{busy ? 'Визначаємо…' : '⌖ Моє місце'}</button>
             {onPickPoint && <button type="button" className="outline-button" onClick={onPickPoint} disabled={busy} aria-pressed={pickingPoint}>{pickingPoint ? 'Скасувати вибір точки' : 'Поставити точку на мапі'}</button>}
-            <button type="button" className="primary-button compact map-nearby-button map-nearby-action" disabled={busy || (nearbyDisabled && validCoordinates(address.coordinates))} title={nearbyTitle} onClick={findNearby}>Знайти поруч</button>
         </div>
         {pickingPoint && <p className="map-search-hint" role="status">Натисніть на потрібне місце на мапі нижче. Escape — скасувати.</p>}
         {suggestion && <div className="map-city-suggestion" role="status">Ваше місто — {suggestion.name}? <small>Приблизно за IP · ipapi.is</small><button type="button" onClick={() => location.chooseCity(suggestion)}>Так</button><button type="button" onClick={location.dismissSuggestion}>Ні, оберу вручну</button></div>}
         {message && <p className="map-search-hint" role="status">{message}</p>}
-        {nearbyMessage && !validCoordinates(address.coordinates) && <p className="map-search-hint" role="status">{nearbyMessage}</p>}
     </div>
 }

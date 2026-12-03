@@ -25,7 +25,7 @@ test('mobile expanded map keeps search and results accessible', async ({browser}
       await layout.getByRole('button',{name:'Zoom in'}).click();await layout.getByRole('button',{name:'Zoom out'}).click()
       await page.mouse.move(box!.x+box!.width/2,box!.y+box!.height/2);await page.mouse.down();await page.mouse.move(box!.x+box!.width/2+25,box!.y+box!.height/2+15,{steps:4});await page.mouse.up()
       await toggle.click();await expect(layout.getByRole('group',{name:'Режим пошуку'})).toBeVisible()
-      await layout.getByRole('button',{name:'Поруч із точкою'}).click();await expect(layout.getByRole('button',{name:'Знайти поруч'})).toBeVisible()
+      await layout.getByRole('button',{name:'Знайти поруч'}).click();await expect(layout.getByRole('button',{name:'Знайти поруч'})).toBeVisible()
       await expect(layout.getByRole('combobox',{name:'Населений пункт'})).toHaveCount(0)
       await layout.getByRole('button',{name:'Місто або область'}).click();await expect(layout.getByRole('combobox',{name:'Населений пункт'})).toBeVisible()
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)

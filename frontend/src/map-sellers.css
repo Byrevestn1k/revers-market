@@ -25,13 +25,11 @@
 .map-location-group.hide-city .map-search-address { order: 1; }
 .map-location-group.hide-city .outline-button { order: 2; }
 .map-location-group.hide-city .map-nearby-radius { order: 3; min-width: 145px; flex-basis: 170px; }
-.map-location-group.hide-city .map-nearby-button { order: 4; }
 .map-city-controls label { display: grid; gap: 5px; font-size: 12px; color: #5d7269; }
 .map-city-controls small { color: #65796e; align-self: center; }
 .map-search-radius { display: grid; gap: 5px; min-width: 140px; flex: 0 1 170px; font-size: 12px; color: #5d7269; }
 .map-search-radius > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .map-search-radius input[type=number] { width: 54px; min-height: 27px; padding: 3px 5px; border: 1px solid #ccdcd1; border-radius: 6px; color: #18342e; font: inherit; }
-.map-nearby-button { align-self: flex-end; min-height: 42px; white-space: nowrap; }
 button.map-nearby-action { background: #116f65; border-color: #116f65; box-shadow: inset 0 0 0 2px #e6bc62; color: #fff; font-weight: 700; white-space: nowrap; }
 .map-search-radius input { display: block; width: 100%; margin-top: 6px; accent-color: #17825a; }
 .map-nearby-radius { align-self: flex-end; }
@@ -196,6 +194,7 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-geo-mode { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .map-geo-mode button, .map-expanded-filter-toggle { min-height: 42px; padding: 8px 12px; border: 1px solid #aac9b7; border-radius: 8px; background: white; color: #24423a; cursor: pointer; }
 .map-geo-mode button[aria-pressed="true"] { background: #e1f1e5; border-color: #17825a; font-weight: 700; }
+.map-geo-mode button.map-nearby-action[aria-pressed="true"] { background: #116f65; border-color: #116f65; color: #fff; }
 .map-geo-mode button:focus-visible, .map-expanded-filter-toggle:focus-visible { outline: 3px solid #17825a; outline-offset: 2px; }
 .map-expanded-filter-toggle { display: none; }
 @media (max-width: 760px) {
@@ -211,6 +210,7 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-large-group-notice p { margin: 0 0 .4rem; }
 .map-large-group-notice div { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
 .map-mobile-compact, .map-params-heading, .map-params-actions, .map-carousel-controls { display: none; }
+@media (min-width: 761px) { .map-params-nearby-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; } }
 .map-search-scroll-row { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 4px; }
 .map-search-scroll-row > .map-history-items, .map-search-scroll-row > .map-mobile-active { flex: 1 1 auto; min-width: 0; }
 .map-search-scroll-row > .map-history-items, .map-search-scroll-row > .map-mobile-active { scrollbar-width: none; }
