@@ -820,7 +820,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 </>}
             </div>
             {!subscriptionId && !expanded && historyPanel && <div className="map-desktop-history">{historyPanel}</div>}
-            <div className="map-canvas-wrapper">
+            <div className={'map-canvas-wrapper' + (!pickingPoint && searchScope === 'nearby' && homeLocation ? ' map-with-nearby-radius' : '')}>
+                {!pickingPoint && searchScope === 'nearby' && homeLocation && <label className="map-quick-radius"><span>Радіус пошуку: <b>{nearbyRadius} км</b></span><input type="range" min="1" max="20" step="1" value={nearbyRadius} aria-label="Радіус пошуку поруч" onChange={event => { setNearbyRadius(Number(event.target.value)); setFocusRevision(0); setSearchRevision(value => value + 1); setSelection(null) }} /></label>}
                 <div ref={mapElement} className={'map-canvas' + (pickingPoint ? ' map-picking-point' : '')} aria-label="Мапа товарів, продавців та запитів" />
                 {!pickingPoint && <button type="button" className="map-expand-button" onClick={() => { setExpanded((value) => !value); setExpandedFilters(false) }} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>}
                 {pickingPoint && <div className="map-point-picker-actions"><button type="button" className="map-point-picker-close" aria-label="Скасувати вибір точки" onClick={() => finishPointPicker(false)}>×</button><button type="button" className="primary-button" disabled={!pointDraft} onClick={() => finishPointPicker(true)}>Застосувати точку</button></div>}
