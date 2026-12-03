@@ -201,6 +201,10 @@
 .map-large-group-notice p { margin: 0 0 .4rem; }
 .map-large-group-notice div { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
 .map-mobile-compact, .map-params-heading, .map-params-actions, .map-carousel-controls { display: none; }
+.map-search-scroll-row { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 4px; }
+.map-search-scroll-row > .map-history-items, .map-search-scroll-row > .map-mobile-active { flex: 1 1 auto; min-width: 0; }
+.map-search-scroll-arrow { flex: 0 0 28px; width: 28px; height: 32px; padding: 0; border: 1px solid #c9e3d2; border-radius: 7px; background: #fff; color: #185c40; font-size: 22px; line-height: 1; }
+.map-active-scroll-row:not(:has(.map-mobile-active button)) { display: none; }
 .map-desktop-history { grid-column: 1 / -1; min-width: 0; }
 .map-desktop-history .map-history-heading { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
 .map-desktop-history .map-history-items { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0; }
