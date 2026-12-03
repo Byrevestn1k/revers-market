@@ -54,6 +54,7 @@ for (const legacy of process.env.MAP_PWA_LEGACY === '1' ? [true] : [false, true]
     expect(after.groups.length).toBeGreaterThan(1)
     expect(after.groups.reduce((sum:number,item:{count:number})=>sum+item.count,0)).toBe(158)
     if(width <= 390){const boxes=await page.locator('.map-geo-wrap[role="button"]').evaluateAll(elements=>elements.map(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}}));for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++)expect(boxes[i].left < boxes[j].right && boxes[i].right > boxes[j].left && boxes[i].top < boxes[j].bottom && boxes[i].bottom > boxes[j].top).toBe(false)}
+    if(width <= 390){const mapBox=await page.locator('.map-canvas').boundingBox(),expandBox=await page.locator('.map-expand-button').boundingBox();expect(expandBox!.y+expandBox!.height).toBeLessThanOrEqual(mapBox!.y+1)}
     const map=page.locator('.map-canvas');await map.scrollIntoViewIfNeeded()
     const region=page.locator('.map-geo-wrap[role="button"]').filter({hasText:'Рівненська область'})
     for(let i=0;i<3 && !await region.isVisible();i++){await map.getByRole('button',{name:'Zoom out'}).click();await page.waitForTimeout(500)}

@@ -71,12 +71,8 @@ for (const width of [1280, 390, 320]) for (const samePoint of [true, false]) tes
             await expect(page.locator('.map-canvas')).toBeVisible()
             const state = await page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}'))
             expect(state.showProducts).toBe(true); expect(state.showBuyRequests).toBe(false)
-            const regrouped = page.locator('.map-adaptive-wrap[role="button"]').filter({ has: page.locator('.map-pin[data-kind="cluster"]') }).first()
-            await expect(regrouped).toBeVisible({ timeout: 30000 })
+            await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toBeVisible({ timeout: 30000 })
             if (await skip.isVisible()) await skip.click()
-            await regrouped.click()
-            await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toBeVisible()
-            await page.waitForTimeout(1500)
             await page.locator('.map-canvas').getByRole('button', { name: 'Zoom out' }).click()
             await expect(page.locator('.map-summary-heading').getByRole('button', { name: /Усі результати/ })).toHaveCount(0)
         }

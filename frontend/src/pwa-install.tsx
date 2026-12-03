@@ -35,7 +35,7 @@ export function PwaInvitation({ suppressed = false }: { suppressed?: boolean }) 
         const open = () => { if (!installed()) { setEditing(false); setInstructions(false); setShow(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } }
         const offer = () => { if (!installed() && !dismissed() && window.matchMedia('(max-width: 767px)').matches) { setEditing(false); setInstructions(false); setShow(true) } }
         const finish = () => { deferredPrompt = null; setInstalled(true); setShow(false) }
-        const focus = () => { if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]')) setEditing(true) }
+        const focus = () => { if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]')) setEditing(true) }
         const timer = window.setTimeout(() => { if (!installed() && !dismissed() && window.matchMedia('(max-width: 767px)').matches) setShow(true) }, 1200)
         window.addEventListener('pwa:open-install', open)
         window.addEventListener('pwa:offer-install', offer)

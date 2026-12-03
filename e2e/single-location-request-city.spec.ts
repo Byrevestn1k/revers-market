@@ -42,5 +42,9 @@ test('new request uses selected city in all location labels', async ({ browser }
     const dialog=page.getByRole('dialog',{name:'Редагувати запит'})
     await expect(dialog.locator('[data-guide="listing-location"] strong')).toContainText('Здолбунів')
     await expect(dialog.locator('.delivery-destination')).toContainText('Здолбунів')
+    await dialog.getByLabel('Опис', { exact: true }).fill('Оновлений тестовий опис')
+    const updated=page.waitForResponse(r=>r.url().endsWith(`/api/buy-requests/${listing.id}`)&&r.request().method()==='PATCH')
+    await dialog.getByRole('button',{name:'Зберегти',exact:true}).click()
+    const edit=await updated;expect(edit.status(),await edit.text()).toBe(200)
   } finally {await context.close()}
 })
