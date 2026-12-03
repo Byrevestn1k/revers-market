@@ -236,6 +236,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [expanded, setExpanded] = useState(false)
     const [expandedFilters, setExpandedFilters] = useState(false)
     const [selection, updateSelection] = useState<MapSelection | null>(() => restored?.selection ?? null)
+    const [largeGroupHint, setLargeGroupHint] = useState<MapPoint | null>(null)
     const [expandedPoint, setExpandedPoint] = useState<string | null>(null)
     useEffect(() => { if (zoom < 17) setExpandedPoint(null) }, [zoom])
     const [groupOwner, setGroupOwner] = useState('')
@@ -271,7 +272,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [previewDetail, setPreviewDetail] = useState<{ key: string; description?: string; loading: boolean; error?: string } | null>(null)
     const groupRequestSequence = useRef(0)
     const openingGroup = useRef(false)
-    const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery('') }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
+    const setSelection = (next: MapSelection | null) => { groupRequestSequence.current++; updateSelection(next); if (next !== selection) { setGroupOwner(''); setGroupCategory(''); setGroupQuery(''); setLargeGroupHint(null) }; if (!next) { setActiveMarkerKey(null); setExpandedPoint(null) } }
     useEffect(() => {
         const map = mapInstance.current
         if (!map || !selection?.reveal) return
@@ -696,6 +697,16 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.on('click', () => {
                 if (node.items.length === 1 || node.type === 'product' || node.type === 'request') { showMarkerPreview(node.items[0]); return }
                 if (!(selection && (groupOwner || groupCategory || groupQuery.trim()) && node.items.every(item => scopedMarkers.some(selected => markerKey(selected) === markerKey(item))))) showGroupPreview(node.items)
+                if (node.items.length > 8) {
+                    setLargeGroupHint({ latitude: node.latitude, longitude: node.longitude })
+                    if (!expanded && window.matchMedia('(max-width: 760px)').matches) window.requestAnimationFrame(() => {
+                        const panel = summaryElement.current
+                        if (!panel) return
+                        const bottom = document.querySelector('.mobile-nav')?.getBoundingClientRect().height ?? 0
+                        const target = window.scrollY + panel.getBoundingClientRect().top + 150 - (window.innerHeight - bottom - 12)
+                        if (target > window.scrollY) window.scrollTo({ top: target, behavior: 'smooth' })
+                    })
+                }
                 if (node.type === 'cluster' || node.type === 'seller') {
                     const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
                     const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
@@ -716,8 +727,9 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.addTo(layer); enableMarkerKeyboard(marker, label)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
+        if (largeGroupHint && selection) L.tooltip({ permanent: true, direction: 'top', offset: [0, -24], className: 'map-group-guidance' }).setLatLng([largeGroupHint.latitude, largeGroupHint.longitude]).setContent('Багато оголошень у точці. Перегляньте список під мапою.').addTo(layer)
         if (searchScope === 'nearby' && homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true"><path d="M16 40C13 34 2 23 2 15a14 14 0 0 1 28 0c0 8-11 19-14 25Z" fill="#087b3b" stroke="white" stroke-width="2"/><path d="M9 15.3 16 9l7 6.3h-2v6h-4v-4h-2v4h-4v-6Z" fill="white"/></svg>', iconSize: [32, 42], iconAnchor: [16, 40] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, searchScope, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+    }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, searchScope, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, largeGroupHint, expanded, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
@@ -832,7 +844,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 {!pickingPoint && <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>}
 
             </div>
-            <div className="map-summary-wrap"><aside ref={summaryElement} tabIndex={-1} className="map-summary" aria-label="Результати пошуку на мапі" aria-busy={loading}>
+            <div className="map-summary-wrap"><aside ref={summaryElement} tabIndex={-1} className={'map-summary' + (selection ? ' map-summary-selected' : '')} aria-label="Результати пошуку на мапі" aria-busy={loading}>
                 <div className="map-summary-heading"><span className="eyebrow">{selection ? selection.label ? 'Обрана група' : 'Обрана точка' : subscriptionId ? 'За підпискою' : 'У видимій області'}</span>{selection && <button type="button" className="text-button" onClick={() => setSelection(null)}>← Усі результати</button>}</div>
                 {activeMarker && <MapListingPreview hideDistance={Boolean(subscriptionId)} item={activeMarker} description={previewDetail?.key === activeMarkerKey ? previewDetail.description : undefined} loading={!previewDetail || previewDetail.key !== activeMarkerKey || previewDetail.loading} error={previewDetail?.key === activeMarkerKey ? previewDetail.error : undefined} imageUrl={imageUrl} onOpen={() => openMarker(activeMarker)} onOwner={() => activeMarker.owner && openProfile(activeMarker.owner.username)} onMap={() => { focusMap(activeMarker, 'list'); highlight([activeMarker.id], true) }} />}
                 {!activeMarker && (sellerProfileLoading || sellerProfile) && <section className="map-seller-profile" aria-live="polite">

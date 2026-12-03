@@ -332,7 +332,7 @@ test('nearby product search shows matching listings instead of seller groups', a
     await page.close()
 })
 
-for (const width of [320, 390, 1280]) test(`large matching group shows listings below map at ${width}px`, async ({ browser }) => {
+for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching group shows listings below map at ${width}px`, async ({ browser }) => {
     test.setTimeout(90000)
     const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width, height: 850 }, isMobile: width <= 390, hasTouch: width <= 390 })
     await page.addInitScript(() => sessionStorage.setItem('discoverMapState', JSON.stringify({ searchCity: null, nearbyPoint: { latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 50.6199, longitude: 26.2516 }, zoom: 17, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: '', showProducts: true, showBuyRequests: false, mapQuery: 'мед', mapSearch: 'мед', searchIn: 'all', searchScope: 'nearby', resultPage: 1 })))
@@ -346,7 +346,14 @@ for (const width of [320, 390, 1280]) test(`large matching group shows listings 
     const skip = page.getByRole('button', { name: 'Пропустити вступ' }); if (await skip.isVisible()) await skip.click()
     await marker.click()
     await expect(page.locator('.map-matches-overlay')).toHaveCount(0)
+    await expect(page.locator('.map-group-guidance')).toHaveCount(1)
+    await expect(page.locator('.map-group-guidance')).toContainText('Перегляньте список під мапою')
     const cards = page.locator('.map-result-list .map-listing-result'); await expect(cards).toHaveCount(15)
+    if (width <= 390) {
+        const listBox = (await page.locator('.map-result-list').boundingBox())!
+        const headingBox = (await page.locator('.map-summary-heading').boundingBox())!
+        expect(listBox.y).toBeLessThan(headingBox.y)
+    }
     await cards.last().getByRole('button', { name: 'Відкрити товар →' }).click()
     await expect(page).toHaveURL(/\/products\/qa-honey-14/, { timeout: 60000 })
     await page.close()
