@@ -713,7 +713,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                                 if (target > window.scrollY) window.scrollTo({ top: target, behavior: 'smooth' })
                             })
                         }
-                        if (!distinct && map.getZoom() >= 17) showHint()
+                        if (!distinct && map.getZoom() >= map.getMaxZoom()) showHint()
                         else map.once('moveend', showHint)
                     }
                     if (node.items.length <= 8) {
@@ -726,7 +726,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
                         else map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(currentZoom + 2, 19))
-                    } else if (map.getZoom() < 17) map.setView([node.items[0].latitude, node.items[0].longitude], 17)
+                    } else if (map.getZoom() < map.getMaxZoom()) map.setView([node.items[0].latitude, node.items[0].longitude], map.getMaxZoom())
                     else setExpandedPoint(`${node.items[0].latitude}:${node.items[0].longitude}`)
                 }
             })
@@ -737,10 +737,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, searchScope, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expanded, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
     useEffect(() => {
         const map = mapInstance.current
-        if (!map || !largeGroupHint || !selection || pickingPoint) return
+        if (!map || !largeGroupHint || !selection || pickingPoint || zoom < map.getMaxZoom()) return
         const tooltip = L.tooltip({ permanent: true, direction: 'top', offset: [0, -24], className: 'map-group-guidance' }).setLatLng([largeGroupHint.latitude, largeGroupHint.longitude]).setContent('Багато оголошень у точці. Перегляньте список під мапою.').addTo(map)
         return () => { map.removeLayer(tooltip) }
-    }, [largeGroupHint, Boolean(selection), pickingPoint])
+    }, [largeGroupHint, Boolean(selection), pickingPoint, zoom])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
