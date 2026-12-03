@@ -332,7 +332,7 @@ test('nearby product search shows matching listings instead of seller groups', a
     await page.close()
 })
 
-for (const width of [320, 390, 1280]) test(`large matching group opens compact cards at ${width}px`, async ({ browser }) => {
+for (const width of [320, 390, 1280]) test(`large matching group shows listings below map at ${width}px`, async ({ browser }) => {
     test.setTimeout(90000)
     const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width, height: 850 }, isMobile: width <= 390, hasTouch: width <= 390 })
     await page.addInitScript(() => sessionStorage.setItem('discoverMapState', JSON.stringify({ searchCity: null, nearbyPoint: { latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 50.6199, longitude: 26.2516 }, zoom: 17, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: '', showProducts: true, showBuyRequests: false, mapQuery: 'мед', mapSearch: 'мед', searchIn: 'all', searchScope: 'nearby', resultPage: 1 })))
@@ -345,13 +345,35 @@ for (const width of [320, 390, 1280]) test(`large matching group opens compact c
     await expect(marker).toHaveCount(1, { timeout: 60000 }); await expect(marker).toContainText('15')
     const skip = page.getByRole('button', { name: 'Пропустити вступ' }); if (await skip.isVisible()) await skip.click()
     await marker.click()
-    const overlay = page.getByRole('region', { name: 'Оголошення вибраної групи' }); await expect(overlay).toBeVisible()
-    await expect(overlay).toContainText('15 оголошень')
-    const cards = overlay.locator('.map-match-card'); await expect(cards).toHaveCount(15)
-    expect(await overlay.locator('.map-matches-list').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
-    const mapBox = (await page.locator('.map-canvas').boundingBox())!, overlayBox = (await overlay.boundingBox())!
-    expect(overlayBox.height).toBeLessThanOrEqual(mapBox.height * .38)
-    await cards.last().scrollIntoViewIfNeeded(); await cards.last().click()
+    await expect(page.locator('.map-matches-overlay')).toHaveCount(0)
+    const cards = page.locator('.map-result-list .map-listing-result'); await expect(cards).toHaveCount(15)
+    await cards.last().getByRole('button', { name: 'Відкрити товар →' }).click()
     await expect(page).toHaveURL(/\/products\/qa-honey-14/, { timeout: 60000 })
+    await page.close()
+})
+
+test('repeated nearby searches move to the front without radius duplicates', async ({ browser }) => {
+    test.setTimeout(90000)
+    const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 390, height: 850 }, isMobile: true, hasTouch: true })
+    await page.addInitScript(() => {
+        if (localStorage.getItem('qa-history-order')) return
+        localStorage.setItem('qa-history-order', '1')
+        const base = { searchCity: null, nearbyPoint: { latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 50.6199, longitude: 26.2516 }, zoom: 12, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: '', showProducts: true, showBuyRequests: true, searchIn: 'all', searchScope: 'nearby', resultPage: 1 }
+        const x = { ...base, mapQuery: 'мед', mapSearch: 'мед' }, y = { ...base, mapQuery: 'яблука', mapSearch: 'яблука' }
+        localStorage.setItem('deshchotreba:map-search-history:guest', JSON.stringify([y, x]))
+        sessionStorage.setItem('discoverMapState', JSON.stringify(x))
+    })
+    await page.route('**/api/map/markers?**', route => route.fulfill({ json: { markers: [], groups: [] } }))
+    await page.goto('/discover')
+    const history = page.locator('.map-mobile-compact .map-history-card')
+    await expect(history).toHaveCount(2, { timeout: 60000 }); await expect(history.first()).toContainText('яблука')
+    const slider = page.getByRole('slider', { name: 'Радіус пошуку поруч' }); await slider.fill('7')
+    await expect(history).toHaveCount(2); await expect(history.first()).toContainText('яблука')
+    const skip = page.getByRole('button', { name: 'Пропустити вступ' }); if (await skip.isVisible()) await skip.click()
+    await page.locator('.map-mobile-search').getByRole('button', { name: 'Знайти поруч' }).click()
+    await expect(history).toHaveCount(2); await expect(history.first()).toContainText('мед'); await expect(history.first()).toContainText('7 км')
+    await page.locator('.map-mobile-search').getByRole('button', { name: 'Знайти поруч' }).click()
+    await expect(history).toHaveCount(2)
+    await page.reload(); await expect(history).toHaveCount(2, { timeout: 60000 }); await expect(history.first()).toContainText('мед')
     await page.close()
 })
