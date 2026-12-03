@@ -197,3 +197,6 @@
   .map-view .map-layout-expanded .map-summary-wrap { max-height: 25dvh; }
   .map-view .map-layout-expanded .map-summary { max-height: 25dvh; }
 }
+.map-large-group-notice { padding: .65rem .75rem; border: 1px solid #cde5d0; border-radius: 8px; background: #f3faf5; }
+.map-large-group-notice p { margin: 0 0 .4rem; }
+.map-large-group-notice div { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }

@@ -742,6 +742,13 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 </section>}
                 <h2>{selection ? activeMarker && scopedMarkers.length === 1 ? 'Обране оголошення' : selection.label || selectionOwner?.nickname || selectionOwner?.username || 'Оголошення в цій точці' : visibleGeoGroups.length ? groupedCount + ' оголошень' : showProducts ? areaProducts.length + ' товарів' : areaMarkers.length + ' запитів'}</h2>
                 <p className="map-result-count">{selection ? `У вибраній групі: ${resultItems.length} із ${scopedMarkers.length} оголошень · ${groupOwners.length} авторів` : visibleGeoGroups.length ? `${groupedCount} результатів у ${visibleGeoGroups.length} групах. Натисніть групу, щоб наблизити територію.` : sellers.length + ' продавців · ' + (areaMarkers.length - areaProducts.length) + ' запитів'}</p>
+                {selection && scopedMarkers.length > 100 && <section className="map-large-group-notice" aria-label="Велика група оголошень">
+                    <p>{selectionOwner && scopedMarkers.every(item => item.kind === 'product')
+                        ? `У цього продавця ${scopedMarkers.length} оголошень. Щоб не перевантажувати карту, ми показуємо їх списком. Перегляньте товари нижче або відкрийте профіль продавця.`
+                        : `У цій групі ${scopedMarkers.length} оголошень. Щоб не перевантажувати карту, ми показуємо їх списком. Перегляньте результати нижче.`}</p>
+                    <div><button type="button" className="text-button" onClick={() => { const list = summaryElement.current?.querySelector<HTMLElement>('.map-result-list'); list?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); list?.focus({ preventScroll: true }) }}>Переглянути товари</button>
+                    {selectionOwner && scopedMarkers.every(item => item.kind === 'product') && <button type="button" className="text-button" onClick={() => openProfile(selectionOwner.username)}>Профіль продавця</button>}</div>
+                </section>}
                 {selection && scopedMarkers.length > 1 && <details className="map-group-filters"><summary>Пошук і фільтри в цій точці</summary>
                     <label>Пошук у групі<input value={groupQuery} onChange={event => setGroupQuery(event.target.value)} placeholder="Назва товару" /></label>
                     <label>Автор<select value={groupOwner} onChange={event => { setGroupOwner(event.target.value); setGroupCategory('') }}><option value="">Усі автори</option>{groupOwners.map(owner => <option key={owner.id} value={owner.id}>{owner.nickname || owner.username}</option>)}</select></label>
@@ -752,7 +759,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 {!selection && !subscriptionId && categorySuggestions.length > 0 && <div className="map-category-suggestions"><strong>{categoryId ? 'Уточнити підкатегорію' : 'Категорії в цій області'}</strong><div>{categorySuggestions.map(({ category, count }) => <button type="button" key={category.id} onClick={() => chooseCategory(category.id)}><CategoryImage category={category} /><span>{category.name}</span><b>{count}</b></button>)}</div></div>}
                 {selection && !scopedMarkers.length && !loading && <p>У цього користувача або в цій точці немає оголошень за поточними фільтрами та межами мапи.</p>}
                 {error && <p className="form-error" role="alert">{error}</p>}
-                <div className="map-result-list">{visibleResults.map((item) => {
+                <div className="map-result-list" tabIndex={-1}>{visibleResults.map((item) => {
                     if ('products' in item) {
                         const owner = item.products[0].owner
                         return <div key={'seller-' + item.id} className="map-listing-result map-profile-result"><button className="map-result" onClick={() => owner && openSeller(owner)} onMouseEnter={() => highlight(item.products.map((product) => product.id), true)} onMouseLeave={() => highlight(item.products.map((product) => product.id), false)} onFocus={() => highlight(item.products.map((product) => product.id), true)} onBlur={() => highlight(item.products.map((product) => product.id), false)}>

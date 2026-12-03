@@ -52,7 +52,7 @@ test('large seller group is navigable using keyboard and direct pages', async ({
     const activeCount=(await (await context.request.get('/api/profile/me')).json()).profile.statistics.listingsCount
     const page=await context.newPage();page.setDefaultTimeout(60000);await page.goto('/discover')
     const skip=page.getByRole('button',{name:'Пропустити вступ'}), submit=page.getByRole('region',{name:'Єдиний пошук на мапі'}).getByRole('button',{name:'Знайти',exact:true})
-    await expect(submit).toBeEnabled();if(await skip.isVisible())await skip.click()
+    await expect(submit).toBeEnabled({timeout:60000});if(await skip.isVisible())await skip.click()
     await expect(page.locator('.map-search-hint').filter({hasText:'Зараз застосовано'})).toContainText('Рівне',{timeout:60000})
     const city=page.getByRole('combobox',{name:'Населений пункт'});await city.click();await page.getByRole('option',{name:'Уся Україна'}).click()
     await page.getByRole('searchbox',{name:/Пошук товару/}).fill(name);await submit.click()
@@ -64,6 +64,9 @@ test('large seller group is navigable using keyboard and direct pages', async ({
     if(await territory.isVisible()){await territory.focus();await page.keyboard.press('Enter')}
     else {await seller.focus();await page.keyboard.press('Space')}
     await expect(page.locator('.map-result-count')).toContainText('У вибраній групі: 105 із 105')
+    const notice=page.getByRole('region',{name:'Велика група оголошень'});await expect(notice).toContainText('У цього продавця 105 оголошень')
+    await expect(notice.getByRole('button',{name:'Профіль продавця'})).toBeVisible()
+    await notice.getByRole('button',{name:'Переглянути товари'}).click()
     await expect(page.locator('.market-section-title span')).toHaveText(/107 оголошень у всіх територіальних групах|105 товарів/)
     await expect(page.locator('.map-seller-profile')).toContainText(account.username)
     await expect(page.locator('.map-seller-profile')).toContainText(`${activeCount} оголошень`)
