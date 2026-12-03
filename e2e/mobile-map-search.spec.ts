@@ -111,6 +111,7 @@ test('mobile nearby search keeps its chosen map point and radius after reload', 
     await page.getByRole('button', { name: 'Поруч із точкою' }).click()
     await page.getByRole('button', { name: 'Поставити точку на мапі' }).click()
     const map = page.locator('.map-canvas'); await expect(map).toHaveClass(/map-picking-point/)
+    await expect(map.locator('.leaflet-marker-icon:not(.home-map-marker)')).toHaveCount(0)
     await map.click({ position: { x: 160, y: 100 } })
     await expect(map).not.toHaveClass(/map-picking-point/)
     await page.getByRole('button', { name: 'Параметри', exact: true }).click()

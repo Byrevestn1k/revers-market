@@ -600,6 +600,10 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         const map = mapInstance.current, layer = markerLayer.current
         if (!map || !layer || !viewport) return
         layer.clearLayers(); markerElements.current.clear()
+        if (pickingPoint) {
+            if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
+            return
+        }
         const enableMarkerKeyboard = (marker: L.Marker, label: string) => {
             const target = marker.getElement()
             if (!target) return
@@ -705,7 +709,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
         if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+    }, [pickingPoint, displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
