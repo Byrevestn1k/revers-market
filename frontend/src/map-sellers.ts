@@ -4,9 +4,10 @@ export type SellerProductPoint = {
     id: string; title: string; kind: 'product' | 'buyRequest'; latitude: number; longitude: number
     distanceBand: string; geoZone: string; category: { id: string; name: string; imageIndex?: number }
     photoUrl?: string | null; price?: { amount: number; currency: string }
+    createdAt?: string
     quantity?: number; unit?: string; deliveryMode?: string; deliveryOptions?: DeliveryOption[] | null
     publicAddress?: string; approximate?: boolean
-    owner?: { id: string; username: string; nickname?: string | null; avatarUrl?: string | null }
+    owner?: { id: string; username: string; nickname?: string | null; avatarUrl?: string | null; sellerRating?: number | null }
 }
 export type MapResults = { markers: SellerProductPoint[]; loading: boolean; error: string; query: string; scope: string; groupedCount?: number }
 export type MapSeller = { id: string; username: string; latitude: number; longitude: number; geoZone: string; products: SellerProductPoint[] }

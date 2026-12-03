@@ -25,6 +25,14 @@ describe('MapService primitives', () => {
         expect(markers[1].category.imageIndex).toBe(7)
         expect(markers[1].price).toEqual({ amount: 100, currency: 'UAH' })
     })
+    it('returns creation date and the public seller rating in product previews', async () => {
+        const row = { id: 'product', title: 'Мед', latitude: 50.62, longitude: 26.25, category_id: 'category', category_name: 'Продукти', price: '100', currency: 'UAH', distance_km: 1, created_at: new Date('2026-03-04T10:30:00Z'), owner_id: 'seller', owner_username: 'seller', owner_nickname: 'Пасічник', seller_rating: '10.50' }
+        const service = new MapService({ query: async () => ({ rows: [row] }) } as any)
+        const [marker] = await service.findMarkers({ latitude: 50.62, longitude: 26.25 }, { showBuyRequests: false })
+        expect(marker.createdAt).toBe('2026-03-04T10:30:00.000Z')
+        expect(marker.owner?.sellerRating).toBe(10.5)
+        expect(marker.latitude).toBe(50.62)
+    })
     it('restricts markers to the viewport using bound parameters', () => {
         const values: unknown[] = [50, 26, 25]
         expect(viewportConditions('p', { south: 50.6, north: 50.7, west: 26.2, east: 26.3 }, values)).toEqual(['p.latitude BETWEEN $4 AND $5', 'p.longitude BETWEEN $6 AND $7'])

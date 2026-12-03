@@ -697,19 +697,25 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.on('click', () => {
                 if (node.items.length === 1 || node.type === 'product' || node.type === 'request') { showMarkerPreview(node.items[0]); return }
                 if (!(selection && (groupOwner || groupCategory || groupQuery.trim()) && node.items.every(item => scopedMarkers.some(selected => markerKey(selected) === markerKey(item))))) showGroupPreview(node.items)
-                if (node.items.length > 8) {
-                    setLargeGroupHint({ latitude: node.latitude, longitude: node.longitude })
-                    if (!expanded && window.matchMedia('(max-width: 760px)').matches) window.requestAnimationFrame(() => {
-                        const panel = summaryElement.current
-                        if (!panel) return
-                        const bottom = document.querySelector('.mobile-nav')?.getBoundingClientRect().height ?? 0
-                        const target = window.scrollY + panel.getBoundingClientRect().top + 150 - (window.innerHeight - bottom - 12)
-                        if (target > window.scrollY) window.scrollTo({ top: target, behavior: 'smooth' })
-                    })
-                }
                 if (node.type === 'cluster' || node.type === 'seller') {
                     const points = node.items.map(item => [item.latitude, item.longitude] as L.LatLngTuple)
                     const distinct = node.items.some(item => item.latitude !== node.items[0].latitude || item.longitude !== node.items[0].longitude)
+                    if (node.items.length > 8) {
+                        const sequence = groupRequestSequence.current
+                        const showHint = () => {
+                            if (groupRequestSequence.current !== sequence) return
+                            setLargeGroupHint({ latitude: node.latitude, longitude: node.longitude })
+                            if (!expanded && window.matchMedia('(max-width: 760px)').matches) window.requestAnimationFrame(() => {
+                                const panel = summaryElement.current
+                                if (!panel) return
+                                const bottom = document.querySelector('.mobile-nav')?.getBoundingClientRect().height ?? 0
+                                const target = window.scrollY + panel.getBoundingClientRect().top + 150 - (window.innerHeight - bottom - 12)
+                                if (target > window.scrollY) window.scrollTo({ top: target, behavior: 'smooth' })
+                            })
+                        }
+                        if (!distinct && map.getZoom() >= 17) showHint()
+                        else map.once('moveend', showHint)
+                    }
                     if (node.items.length <= 8) {
                         openingGroup.current = true
                         map.once('moveend', () => { openingGroup.current = false })
@@ -720,16 +726,21 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                         const currentZoom = map.getZoom()
                         if (map.getBoundsZoom(bounds, false, L.point(110, 110)) > currentZoom) map.fitBounds(bounds, { padding: [55, 55], maxZoom: Math.min(currentZoom + 2, 19) })
                         else map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(currentZoom + 2, 19))
-                    } else if (map.getZoom() < 17) map.setView([node.items[0].latitude, node.items[0].longitude], Math.min(map.getZoom() + 2, 17))
+                    } else if (map.getZoom() < 17) map.setView([node.items[0].latitude, node.items[0].longitude], 17)
                     else setExpandedPoint(`${node.items[0].latitude}:${node.items[0].longitude}`)
                 }
             })
             marker.addTo(layer); enableMarkerKeyboard(marker, label)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
-        if (largeGroupHint && selection) L.tooltip({ permanent: true, direction: 'top', offset: [0, -24], className: 'map-group-guidance' }).setLatLng([largeGroupHint.latitude, largeGroupHint.longitude]).setContent('Багато оголошень у точці. Перегляньте список під мапою.').addTo(layer)
         if (searchScope === 'nearby' && homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true"><path d="M16 40C13 34 2 23 2 15a14 14 0 0 1 28 0c0 8-11 19-14 25Z" fill="#087b3b" stroke="white" stroke-width="2"/><path d="M9 15.3 16 9l7 6.3h-2v6h-4v-4h-2v4h-4v-6Z" fill="white"/></svg>', iconSize: [32, 42], iconAnchor: [16, 40] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, searchScope, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, largeGroupHint, expanded, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+    }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, searchScope, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expanded, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+    useEffect(() => {
+        const map = mapInstance.current
+        if (!map || !largeGroupHint || !selection || pickingPoint) return
+        const tooltip = L.tooltip({ permanent: true, direction: 'top', offset: [0, -24], className: 'map-group-guidance' }).setLatLng([largeGroupHint.latitude, largeGroupHint.longitude]).setContent('Багато оголошень у точці. Перегляньте список під мапою.').addTo(map)
+        return () => { map.removeLayer(tooltip) }
+    }, [largeGroupHint, Boolean(selection), pickingPoint])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
@@ -877,11 +888,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                             {renderAvatar(owner)}<span><strong>{owner?.nickname || item.username}</strong><small>{item.products.length} товарів · {item.products[0]?.publicAddress || item.geoZone}</small><small>Показати товари на мапі →</small></span>
                         </button>{owner && <FavoriteButton targetType="profile" targetId={owner.id} favorite={favoriteKeys.has(favoriteKey('profile', owner.id))} onFavorite={onFavorite} />}</div>
                     }
-                    const category = categoryById.get(item.category.id)
+                    const category = categoryById.get(item.category.id) ?? { ...item.category, parentId: null }
                     return <div className={'map-listing-result ' + (markerKey(item) === activeMarkerKey ? 'map-listing-active' : '')} key={item.kind + '-' + item.id}>
                         <button type="button" className="map-result" aria-pressed={markerKey(item) === activeMarkerKey} onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) openMarker(item); else showMarkerPreview(item, true) }} onMouseEnter={() => highlight([item.id], true)} onMouseLeave={() => highlight([item.id], false)} onFocus={() => highlight([item.id], true)} onBlur={() => highlight([item.id], false)}>
                             <span className="map-result-picture">{category && <CategoryImage category={category} />}{item.photoUrl && <img src={imageUrl(photoThumbnailUrl(item.photoUrl))} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />}</span>
-                            <span><strong>{item.kind === 'buyRequest' ? 'Шукає: ' : ''}{item.title}</strong>{item.price && <b className="map-listing-price">{formatPrice(item.price.amount, item.price.currency)}{item.unit ? ' / ' + unitLabel(item.unit) : ''}</b>}<small>{item.category.name}</small>{item.quantity !== undefined && <small>{item.quantity} {unitLabel(item.unit)}</small>}<small>{!subscriptionId && <>{item.distanceBand} · </>}{item.publicAddress || item.geoZone}</small><small>{'Публічне місце'}</small></span>
+                            <span className="map-result-details"><strong>{item.kind === 'buyRequest' ? 'Шукає: ' : ''}{item.title}</strong>{item.owner && <small className="map-result-owner">{item.kind === 'product' ? 'Продавець: ' : 'Покупець: '}{item.owner.nickname || item.owner.username}{item.kind === 'product' && item.owner.sellerRating !== undefined && (item.owner.sellerRating === null ? ' · Ще немає оцінок' : ` · ★ ${item.owner.sellerRating}/12`)}</small>}{item.createdAt && !Number.isNaN(Date.parse(item.createdAt)) && <small>Створено: {new Date(item.createdAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: 'numeric' })}</small>}</span>
                         </button>
                         <div className="map-listing-actions"><button type="button" onClick={() => openMarker(item)}>{item.kind === 'product' ? 'Відкрити товар' : 'Відкрити запит'} →</button>{item.owner && <button type="button" onClick={() => openProfile(item.owner.username)}>Профіль {item.kind === 'product' ? 'продавця' : 'покупця'} →</button>}</div>
                         <FavoriteButton targetType={item.kind === 'product' ? 'product' : 'buy_request'} targetId={item.id} favorite={favoriteKeys.has(favoriteKey(item.kind === 'product' ? 'product' : 'buy_request', item.id))} onFavorite={onFavorite} />

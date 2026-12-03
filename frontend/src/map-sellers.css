@@ -290,6 +290,10 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .map-view .map-result-list { display: flex; gap: 8px; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 2px 25px 7px 0; margin: .4rem 0; }
   .map-view .map-result-list > .map-listing-result { flex: 0 0 min(78vw, 280px); min-width: 0; padding: 7px; border: 1px solid #dce7df; border-radius: 10px; scroll-snap-align: start; }
   .map-view .map-result { padding: 5px 0; }
+  .map-view .map-listing-result:not(.map-profile-result) .map-result-picture { width: 80px; height: 80px; }
+  .map-view .map-listing-result:not(.map-profile-result) .map-result-picture .category-image { width: 80px; height: 80px; }
+  .map-view .map-result-details > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; line-height: 1.25; }
+  .map-view .map-result-details .map-result-owner { color: #365b4c; }
   .map-view .map-result small { margin-top: 2px; }
   .map-listing-actions { padding: 3px 0; }
   .map-carousel-controls { display: flex; justify-content: flex-end; gap: 5px; }

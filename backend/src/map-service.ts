@@ -15,6 +15,7 @@ export type MapMarker = MapPoint & {
     id: string
     kind: 'product' | 'buyRequest'
     title: string
+    createdAt?: string
     geoZone: string
     category: { id: string; name: string; imageIndex?: number | null }
     photoUrl?: string | null
@@ -24,7 +25,7 @@ export type MapMarker = MapPoint & {
     unit?: string
     deliveryMode?: string
     deliveryOptions?: DeliveryOption[] | null
-    owner?: { id: string; username: string; nickname: string | null; avatarUrl: string | null }
+    owner?: { id: string; username: string; nickname: string | null; avatarUrl: string | null; sellerRating?: number | null }
     approximate: boolean
     distanceBand: string
     relevance?: number
@@ -205,6 +206,7 @@ export class MapService {
         const publicLon = 'public_point.longitude'
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
             min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `p.id, p.title, public_point.geo_zone, public_point.settlement_code, public_point.latitude, public_point.longitude, p.category_id, c.name AS category_name, c.image_index, p.price, p.currency, p.quantity, p.reserved_quantity, p.unit, p.delivery_mode, p.delivery_options,
+            p.created_at, (SELECT round(avg(rv.rating), 2) FROM reviews rv JOIN orders d ON d.id = rv.order_id WHERE rv.reviewee_id = u.id AND rv.published_at IS NOT NULL AND d.status <> 'cancelled' AND d.seller_id = u.id AND d.buyer_id = rv.reviewer_id) AS seller_rating,
             public_point.exact AS is_public_point,
             NULL AS public_address,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
@@ -247,7 +249,7 @@ export class MapService {
         const select = aggregate ? `public_point.settlement_code, avg(${publicLat}) AS latitude, avg(${publicLon}) AS longitude,
             min(${publicLat}) AS south, max(${publicLat}) AS north, min(${publicLon}) AS west, max(${publicLon}) AS east, count(*) AS count` : `r.id, r.title, r.requested_quantity AS quantity, r.unit, r.delivery_options, public_point.geo_area, public_point.settlement_code, public_point.latitude, public_point.longitude, r.category_id, c.name AS category_name, c.image_index, photo.url AS photo_url,
             u.id AS owner_id, u.username AS owner_username, u.nickname AS owner_nickname, u.avatar_url AS owner_avatar_url,
-            public_point.exact AS is_public_point,
+            r.created_at, public_point.exact AS is_public_point,
             NULL AS public_address,
             ${distanceSql(distancePoint)} AS distance_km, ${search?.rank ?? '0'} AS relevance`
         const result = await this.queryable.query(`SELECT ${select} FROM buy_requests r JOIN categories c ON c.id = r.category_id LEFT JOIN categories parent_c ON parent_c.id = c.parent_id JOIN users u ON u.id = r.buyer_id
@@ -261,6 +263,6 @@ export class MapService {
         const point = coordinates
         const distance = Number(row.distance_km)
         const distanceBand = distance <= 1 ? 'до 1 км' : distance <= 3 ? '1–3 км' : distance <= 5 ? '3–5 км' : distance <= 10 ? '5–10 км' : distance <= 20 ? '10–20 км' : 'понад 20 км'
-        return { id: row.id, kind, title: row.title, geoZone: row.geo_zone ?? row.geo_area, category: { id: row.category_id, name: row.category_name, imageIndex: row.image_index }, ...(row.owner_id ? { owner: { id: row.owner_id, username: row.owner_username, nickname: row.owner_nickname ?? null, avatarUrl: row.owner_avatar_url ?? null } } : {}), ...(row.public_address ? { publicAddress: row.public_address } : {}), ...(kind === 'product' ? { photoUrl: row.photo_url ?? null, price: { amount: Number(row.price), currency: row.currency }, quantity: Number(row.quantity) - Number(row.reserved_quantity ?? 0), unit: row.unit, deliveryMode: row.delivery_mode } : { photoUrl: row.photo_url ?? null, quantity: Number(row.quantity), unit: row.unit }), deliveryOptions: publicDeliveryOptions(row.delivery_options ?? null), ...point, approximate: !row.is_public_point, distanceBand, relevance: Number(row.relevance ?? 0) }
+        return { id: row.id, kind, title: row.title, ...(row.created_at ? { createdAt: new Date(row.created_at).toISOString() } : {}), geoZone: row.geo_zone ?? row.geo_area, category: { id: row.category_id, name: row.category_name, imageIndex: row.image_index }, ...(row.owner_id ? { owner: { id: row.owner_id, username: row.owner_username, nickname: row.owner_nickname ?? null, avatarUrl: row.owner_avatar_url ?? null, ...(kind === 'product' ? { sellerRating: row.seller_rating == null ? null : Number(row.seller_rating) } : {}) } } : {}), ...(row.public_address ? { publicAddress: row.public_address } : {}), ...(kind === 'product' ? { photoUrl: row.photo_url ?? null, price: { amount: Number(row.price), currency: row.currency }, quantity: Number(row.quantity) - Number(row.reserved_quantity ?? 0), unit: row.unit, deliveryMode: row.delivery_mode } : { photoUrl: row.photo_url ?? null, quantity: Number(row.quantity), unit: row.unit }), deliveryOptions: publicDeliveryOptions(row.delivery_options ?? null), ...point, approximate: !row.is_public_point, distanceBand, relevance: Number(row.relevance ?? 0) }
     }
 }
