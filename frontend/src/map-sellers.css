@@ -32,6 +32,7 @@
 .map-search-radius > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .map-search-radius input[type=number] { width: 54px; min-height: 27px; padding: 3px 5px; border: 1px solid #ccdcd1; border-radius: 6px; color: #18342e; font: inherit; }
 .map-nearby-button { align-self: flex-end; min-height: 42px; white-space: nowrap; }
+button.map-nearby-action { background: #116f65; border-color: #116f65; color: #fff; font-weight: 700; white-space: nowrap; }
 .map-search-radius input { display: block; width: 100%; margin-top: 6px; accent-color: #17825a; }
 .map-nearby-radius { align-self: flex-end; }
 .map-nearby-radius > span { font-size: 12px; }
