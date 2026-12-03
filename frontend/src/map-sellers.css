@@ -203,6 +203,8 @@
 .map-mobile-compact, .map-params-heading, .map-params-actions, .map-carousel-controls { display: none; }
 .map-search-scroll-row { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 4px; }
 .map-search-scroll-row > .map-history-items, .map-search-scroll-row > .map-mobile-active { flex: 1 1 auto; min-width: 0; }
+.map-search-scroll-row > .map-history-items, .map-search-scroll-row > .map-mobile-active { scrollbar-width: none; }
+.map-search-scroll-row > .map-history-items::-webkit-scrollbar, .map-search-scroll-row > .map-mobile-active::-webkit-scrollbar { display: none; }
 .map-search-scroll-arrow { flex: 0 0 28px; width: 28px; height: 32px; padding: 0; border: 1px solid #c9e3d2; border-radius: 7px; background: #fff; color: #185c40; font-size: 22px; line-height: 1; }
 .map-history-backdrop { position: fixed; z-index: 3000; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #102c3699; }
 .map-history-dialog { width: min(100%, 540px); max-height: 85dvh; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; background: #fff; box-shadow: 0 8px 32px #102c3650; }
@@ -249,7 +251,7 @@
   .map-search-history { min-width: 0; }
   .map-history-heading { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
   .map-history-heading button { padding: 2px; }
-  .map-history-items, .map-mobile-active { display: flex; flex-wrap: nowrap; gap: 6px; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .map-history-items, .map-mobile-active { display: flex; flex-wrap: nowrap; gap: 6px; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
   .map-history-items { padding: 3px 12px 3px 0; }
   .map-history-card { display: flex; flex: 0 0 auto; max-width: 84%; border: 1px solid #c9e3d2; border-radius: 8px; background: #f4faf5; }
   .map-history-card button { min-width: 0; padding: 6px 8px; border: 0; background: transparent; color: #185c40; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }

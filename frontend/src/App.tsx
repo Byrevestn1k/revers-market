@@ -465,9 +465,15 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                                 bounds.extend([group.bounds.north, group.bounds.east])
                             }
                             if (!bounds.isValid()) bounds.extend([[44, 22], [52.5, 40.5]])
-                            if (!subscriptionId && searchScope === 'city') bounds.extend(origin)
+                            if (!subscriptionId && searchScope === 'city') {
+                                bounds.extend(origin)
+                                const latitudeSpan = Math.max(Math.abs(bounds.getSouth() - origin[0]), Math.abs(bounds.getNorth() - origin[0]))
+                                const longitudeSpan = Math.max(Math.abs(bounds.getWest() - origin[1]), Math.abs(bounds.getEast() - origin[1]))
+                                bounds.extend([origin[0] - latitudeSpan, origin[1] - longitudeSpan])
+                                bounds.extend([origin[0] + latitudeSpan, origin[1] + longitudeSpan])
+                            }
                             const oneRegion = !subscriptionId && searchScope === 'country' && groups.length === 1 && groups[0].level === 'region' && (groups[0].bounds.south !== groups[0].bounds.north || groups[0].bounds.west !== groups[0].bounds.east)
-                            map.fitBounds(bounds, { padding: [55, 55], maxZoom: subscriptionId || searchScope === 'city' ? 12 : oneRegion ? 9 : 7, animate: false })
+                            map.fitBounds(bounds, { padding: [55, 55], maxZoom: subscriptionId || searchScope === 'city' || Boolean(mapSearch || categoryId || deliveryMethod || region || geoZone || geoSettlement || !showProducts || !showBuyRequests) ? 12 : oneRegion ? 9 : 7, animate: false })
                             setInitialRegionZoom(oneRegion ? map.getZoom() : null)
                         }
                         setFocusRevision((value) => value + 1)
@@ -718,6 +724,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         rememberSearch({ ...searchSnapshot(scope === 'nearby' ? 'nearby' : searchCity ? 'city' : 'country', mapQuery.trim()), geoZone: '', geoSettlement: null })
         setSearchScope(scope === 'nearby' ? 'nearby' : searchCity ? scope : 'country'); setMapSearch(mapQuery.trim()); setGeoZone(''); setGeoSettlement(null); setFocusRevision(0); setSearchRevision(value => value + 1); setSelection(null); setResultPage(1)
     }
+    const refocusAfterFilterChange = () => { setFocusRevision(0); setSearchRevision(value => value + 1); setSelection(null); setResultPage(1) }
     const clearFilters = () => { setShowProducts(true); setShowBuyRequests(true); setRadius(2); setNearbyRadius(5); setGeoInputMode('area'); setSearchScope(searchCity ? 'city' : 'country'); setResultPage(1); setMapQuery(''); setMapSearch(''); setCategoryId(''); setDeliveryMethod(''); setGeoZone(''); setRegion(''); setGeoSettlement(null); setFocusRevision(0); setSelection(null); setResultPage(1) }
     const chooseCategory = (id: string) => { setCategoryId(id); if (selection?.ids) setSelection(null) }
     const renderAvatar = (owner: MapMarker['owner']) => <span className="map-user-avatar" aria-hidden="true">{avatarInitials(owner)}{owner?.avatarUrl && <img src={imageUrl(owner.avatarUrl)} alt="" onError={(event) => { event.currentTarget.hidden = true }} />}</span>
@@ -749,18 +756,18 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 {!showProducts && !showBuyRequests && <p className="map-mobile-warning" role="status">Оберіть хоча б один тип оголошень.</p>}
                 {historyPanel}
                 <div className="map-search-scroll-row map-active-scroll-row"><button type="button" className="map-search-scroll-arrow" aria-label="Прокрутити критерії ліворуч" onClick={event => scrollSearchRow(event.currentTarget, -1)}>‹</button><div className="map-active-filters map-mobile-active">
-                    {categoryId && <button type="button" onClick={() => setCategoryId('')}>{categoryById.get(categoryId)?.name} ×</button>}
-                    {mapSearch && <button type="button" onClick={() => { setMapQuery(''); setMapSearch('') }}>«{mapSearch}» ×</button>}
-                    {searchIn !== 'all' && <button type="button" onClick={() => setSearchIn('all')}>{searchIn === 'owner' ? 'Автор' : 'Назва'} ×</button>}
-                    {searchCity && searchScope === 'city' && <button type="button" onClick={() => { location.chooseCity(null); setFocusRevision(0) }}>{searchCity.name} ×</button>}
-                    {searchScope === 'city' && radius !== 2 && <button type="button" onClick={() => setRadius(2)}>За межі міста · {radius} км ×</button>}
-                    {region && <button type="button" onClick={() => { setRegion(''); setFocusRevision(0) }}>{region} ×</button>}
-                    {geoZone && <button type="button" onClick={() => setGeoZone('')}>{geoZone} ×</button>}
-                    {geoSettlement && <button type="button" onClick={() => setGeoSettlement(null)}>{geoSettlement.name} ×</button>}
-                    {searchScope === 'nearby' && <button type="button" onClick={() => { setSearchScope('country'); setGeoInputMode('area'); setFocusRevision(0) }}>Поруч · {nearbyRadius} км ×</button>}
-                    {deliveryMethod && <button type="button" onClick={() => setDeliveryMethod('')}>{{ SELF_PICKUP: 'Самовивіз', SELLER_DELIVERY: 'Доставка продавцем', POSTAL_DELIVERY: 'Поштова доставка', FLEXIBLE: 'Можна домовитися' }[deliveryMethod] || 'Доставка'} ×</button>}
-                    {!showProducts && showBuyRequests && <button type="button" onClick={() => setShowProducts(true)}>Лише запити ×</button>}
-                    {showProducts && !showBuyRequests && <button type="button" onClick={() => setShowBuyRequests(true)}>Лише товари ×</button>}
+                    {categoryId && <button type="button" onClick={() => { setCategoryId(''); refocusAfterFilterChange() }}>{categoryById.get(categoryId)?.name} ×</button>}
+                    {mapSearch && <button type="button" onClick={() => { setMapQuery(''); setMapSearch(''); refocusAfterFilterChange() }}>«{mapSearch}» ×</button>}
+                    {searchIn !== 'all' && <button type="button" onClick={() => { setSearchIn('all'); refocusAfterFilterChange() }}>{searchIn === 'owner' ? 'Автор' : 'Назва'} ×</button>}
+                    {searchCity && searchScope === 'city' && <button type="button" onClick={() => { location.chooseCity(null); setSearchScope('country'); refocusAfterFilterChange() }}>{searchCity.name} ×</button>}
+                    {searchScope === 'city' && radius !== 2 && <button type="button" onClick={() => { setRadius(2); refocusAfterFilterChange() }}>За межі міста · {radius} км ×</button>}
+                    {region && <button type="button" onClick={() => { setRegion(''); refocusAfterFilterChange() }}>{region} ×</button>}
+                    {geoZone && <button type="button" onClick={() => { setGeoZone(''); refocusAfterFilterChange() }}>{geoZone} ×</button>}
+                    {geoSettlement && <button type="button" onClick={() => { setGeoSettlement(null); refocusAfterFilterChange() }}>{geoSettlement.name} ×</button>}
+                    {searchScope === 'nearby' && <button type="button" onClick={() => { setSearchScope('country'); setGeoInputMode('area'); refocusAfterFilterChange() }}>Поруч · {nearbyRadius} км ×</button>}
+                    {deliveryMethod && <button type="button" onClick={() => { setDeliveryMethod(''); refocusAfterFilterChange() }}>{{ SELF_PICKUP: 'Самовивіз', SELLER_DELIVERY: 'Доставка продавцем', POSTAL_DELIVERY: 'Поштова доставка', FLEXIBLE: 'Можна домовитися' }[deliveryMethod] || 'Доставка'} ×</button>}
+                    {!showProducts && showBuyRequests && <button type="button" onClick={() => { setShowProducts(true); refocusAfterFilterChange() }}>Лише запити ×</button>}
+                    {showProducts && !showBuyRequests && <button type="button" onClick={() => { setShowBuyRequests(true); refocusAfterFilterChange() }}>Лише товари ×</button>}
                     {selection && <button type="button" onClick={() => setSelection(null)}>Обрана група ×</button>}
                 </div><button type="button" className="map-search-scroll-arrow" aria-label="Прокрутити критерії праворуч" onClick={event => scrollSearchRow(event.currentTarget, 1)}>›</button></div>
             </div>}

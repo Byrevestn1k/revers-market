@@ -176,3 +176,31 @@ test('active filters scroll by touch without horizontal page overflow', async ({
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
     await context.close()
 })
+
+test('removing a saved city searches nationwide and refocuses results', async ({ browser }) => {
+    test.setTimeout(120000)
+    const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 390, height: 850 }, isMobile: true, hasTouch: true })
+    await page.addInitScript(() => {
+        if (sessionStorage.getItem('refocus-fixture')) return
+        sessionStorage.setItem('refocus-fixture', '1')
+        sessionStorage.setItem('mapHistoryRefocus', '1')
+        sessionStorage.setItem('discoverMapState', JSON.stringify({ searchCity: { name: 'Рівне', latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 50.6199, longitude: 26.2516 }, zoom: 11, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: '', showProducts: true, showBuyRequests: false, mapQuery: 'раки', mapSearch: 'раки', searchIn: 'all', searchScope: 'city', resultPage: 1 }))
+    })
+    const calls: string[] = []
+    page.on('request', request => { if (request.url().includes('/api/map/markers?')) calls.push(request.url()) })
+    await page.goto('/discover')
+    const skip = page.getByRole('button', { name: 'Пропустити вступ' }); if (await skip.isVisible()) await skip.click()
+    const city = page.locator('.map-mobile-active').getByRole('button', { name: /Рівне/ })
+    await expect(city).toBeVisible({ timeout: 60000 })
+    await expect(page.locator('.map-summary')).toHaveAttribute('aria-busy', 'false', { timeout: 60000 })
+    const savedCenter = await page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}').center)
+    expect(Math.abs(savedCenter.latitude - 50.6199)).toBeLessThan(0.02)
+    expect(Math.abs(savedCenter.longitude - 26.2516)).toBeLessThan(0.02)
+    calls.length = 0
+    if (await skip.isVisible()) await skip.click()
+    await city.click()
+    await expect.poll(() => calls.some(url => { const q = new URL(url).searchParams; return q.get('nationwide') === 'true' && q.get('q') === 'раки' && !q.has('cityName') && !q.has('south') }), { timeout: 60000 }).toBe(true)
+    await expect.poll(() => page.evaluate(() => { const state = JSON.parse(sessionStorage.getItem('discoverMapState') || '{}'); return state.searchScope === 'country' && !state.searchCity && !state.selection }), { timeout: 60000 }).toBe(true)
+    expect(await page.locator('.map-mobile-active').evaluate(el => getComputedStyle(el).scrollbarWidth)).toBe('none')
+    await page.close()
+})
