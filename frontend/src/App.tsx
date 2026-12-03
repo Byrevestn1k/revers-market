@@ -185,6 +185,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     const [subscriptionResult, setSubscriptionResult] = useState<{ count: number; subscription: Partial<SubscriptionCriteria> & { category: { id: string; name: string } }; unmappedRequests: { id: string; title: string; geoArea: string; settlement: Settlement | null }[] } | null>(null)
     const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region), restored?.searchScope === 'nearby' ? restored.nearbyPoint : null, restored?.searchScope === 'nearby', restored?.searchCity)
     const [pickingPoint, setPickingPoint] = useState(false)
+    const [pointDraft, setPointDraft] = useState<MapPoint | null>(null)
+    const pointPickerReturn = useRef({ paramsOpen: false, expanded: false })
     const searchCity = location.city
     const homeLocation = useMemo(() => validCoordinates(location.address.coordinates) ? { ...location.address.coordinates, city: location.address.city } : null, [location.address])
     const [searchScope, setSearchScope] = useState<'city' | 'nearby' | 'area' | 'country'>(() => restored?.searchScope ?? (searchCity ? 'city' : 'country'))
@@ -393,13 +395,13 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     }, [selectionOwner?.username, selection?.kind, scopedMarkers])
     useEffect(() => {
         const escape = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape') return
+            if (event.key !== 'Escape' || pickingPoint) return
             if (selection) setSelection(null)
             else setExpanded(false)
         }
         window.addEventListener('keydown', escape)
         return () => window.removeEventListener('keydown', escape)
-    }, [selection])
+    }, [selection, pickingPoint])
     useEffect(() => {
         if (!expanded) return
         const previous = document.body.style.overflow
@@ -521,20 +523,20 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         return () => { groupRequestSequence.current++; observer.disconnect(); element.removeEventListener('pointerdown', markInteraction); element.removeEventListener('wheel', markInteraction); element.removeEventListener('keydown', markInteraction); map.remove(); mapInstance.current = null; markerLayer.current = null }
     }, [])
 
+    const finishPointPicker = (apply: boolean) => {
+        if (apply && !pointDraft) return
+        if (apply && pointDraft) { location.choosePoint(pointDraft); setFocusRevision(0); setSelection(null) }
+        setPickingPoint(false); setExpanded(pointPickerReturn.current.expanded)
+        if (pointPickerReturn.current.paramsOpen) setParamsOpen(true)
+    }
     useEffect(() => {
         const map = mapInstance.current
         if (!map || !pickingPoint) return
-        const choose = (event: L.LeafletMouseEvent) => {
-            const point = event.latlng.wrap()
-            location.choosePoint({ latitude: Number(point.lat.toFixed(6)), longitude: Number(point.lng.toFixed(6)) })
-            setPickingPoint(false)
-            setFocusRevision(0); setSelection(null)
-        }
-        const cancel = (event: KeyboardEvent) => { if (event.key === 'Escape') setPickingPoint(false) }
-        map.on('click', choose)
-        window.addEventListener('keydown', cancel)
+        const choose = (event: L.LeafletMouseEvent) => { const point = event.latlng.wrap(); setPointDraft({ latitude: Number(point.lat.toFixed(6)), longitude: Number(point.lng.toFixed(6)) }) }
+        const cancel = (event: KeyboardEvent) => { if (event.key === 'Escape') finishPointPicker(false) }
+        map.on('click', choose); window.addEventListener('keydown', cancel)
         return () => { map.off('click', choose); window.removeEventListener('keydown', cancel) }
-    }, [pickingPoint, location.choosePoint])
+    }, [pickingPoint, pointDraft])
 
     useEffect(() => {
         const map = mapInstance.current
@@ -601,7 +603,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         if (!map || !layer || !viewport) return
         layer.clearLayers(); markerElements.current.clear()
         if (pickingPoint) {
-            if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
+            if (pointDraft) {
+                const marker = L.marker([pointDraft.latitude, pointDraft.longitude], { draggable: true, zIndexOffset: 2000, title: 'Перемістіть точку пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<span>⌂</span>', iconSize: [32, 42], iconAnchor: [16, 40] }) })
+                marker.on('dragend', () => { const point = marker.getLatLng().wrap(); setPointDraft({ latitude: Number(point.lat.toFixed(6)), longitude: Number(point.lng.toFixed(6)) }) })
+                marker.addTo(layer)
+            }
             return
         }
         const enableMarkerKeyboard = (marker: L.Marker, label: string) => {
@@ -708,8 +714,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             marker.addTo(layer); enableMarkerKeyboard(marker, label)
             for (const item of node.items) markerElements.current.set(item.id, element)
         }
-        if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'home-map-marker', html: '⌂', iconSize: [34, 34], iconAnchor: [17, 17] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
-    }, [pickingPoint, displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
+        if (homeLocation) L.marker([homeLocation.latitude, homeLocation.longitude], { zIndexOffset: 2000, title: 'Ваша адреса пошуку', icon: L.divIcon({ className: 'search-point-pin', html: '<span>⌂</span>', iconSize: [32, 42], iconAnchor: [16, 40] }) }).bindTooltip('Ваша адреса пошуку · видима лише вам').addTo(layer)
+    }, [pickingPoint, pointDraft, displayMarkers, visibleGeoGroups, homeLocation, displayMode, zoom, stage, viewport, filtered, selectedIds, activeMarkerKey, selection, expandedPoint, resultPages, groupOwner, groupCategory, groupQuery, groupFilteredMarkers, searchOrigin.latitude, searchOrigin.longitude, radius, showProducts, showBuyRequests, searchIn, geoZone, region, geoSettlement?.code, mapSearch, categoryId, deliveryMethod])
 
     const highlight = (ids: string[], active: boolean) => {
         for (const id of ids) markerElements.current.get(id)?.classList.toggle('map-pin-highlight', active)
@@ -750,8 +756,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
     </section>
     return <section className="content map-view">
         <div className="view-header"><div><span className="eyebrow">Орієнтир</span><h1>{subscriptionId ? 'Пошук за підпискою' : 'Мапа поруч'}</h1><p className="view-subtitle">{subscriptionId ? 'Відповідні запити покупців на мапі та у списку.' : 'Знайдіть товар у місті, поруч з адресою або по всій Україні.'}</p></div></div>
-        <div className={'map-layout map-discovery-layout ' + (expanded ? 'map-layout-expanded' : '') + (expanded && expandedFilters ? ' map-layout-controls-open' : '') + (historyPanel && !subscriptionId ? ' map-has-history' : '')}>
-            {expanded && <button type="button" className="map-expanded-filter-toggle" aria-expanded={expandedFilters || paramsOpen} onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) openParams(); else setExpandedFilters(value => !value) }}>{expandedFilters || paramsOpen ? 'Сховати фільтри' : 'Пошук і фільтри'}</button>}
+        <div className={'map-layout map-discovery-layout ' + (expanded ? 'map-layout-expanded' : '') + (pickingPoint ? ' map-point-picker' : '') + (expanded && expandedFilters ? ' map-layout-controls-open' : '') + (historyPanel && !subscriptionId ? ' map-has-history' : '')}>
+            {expanded && !pickingPoint && <button type="button" className="map-expanded-filter-toggle" aria-expanded={expandedFilters || paramsOpen} onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) openParams(); else setExpandedFilters(value => !value) }}>{expandedFilters || paramsOpen ? 'Сховати фільтри' : 'Пошук і фільтри'}</button>}
             {!subscriptionId && <div className="map-mobile-compact">
                 <form className="map-mobile-search" role="search" onSubmit={event => { event.preventDefault(); runSearch(geoInputMode === 'nearby' ? 'nearby' : 'city') }}>
                     <label><span className="sr-only">Що шукаєте?</span><input type="search" value={mapQuery} maxLength={160} onChange={event => { setMapQuery(event.target.value); setSelection(null) }} placeholder="Що шукаєте?" /></label>
@@ -796,7 +802,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                     {geoInputMode === 'area' && searchCity && <label className="map-search-radius"><span>За межі міста: <b>{radius} км</b><input type="number" min="1" max="100" value={radius} aria-label="Кілометри за межі міста" onChange={(event) => { const value = Math.max(1, Math.min(100, Number(event.target.value) || 1)); setRadius(value); setSearchScope('city'); setSelection(null) }} /></span><input type="range" min="1" max="100" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSearchScope('city'); setSelection(null) }} /></label>}
                     {geoInputMode === 'area' && <button type="submit" className="primary-button" disabled={location.busy}>Знайти</button>}
                 </form>
-                {geoInputMode === 'nearby' && <SearchLocationControls location={location} pickingPoint={pickingPoint} onPickPoint={() => { setPickingPoint(value => !value); if (paramsOpen) { setParamsOpen(false); if (window.history.state?.mapParamsOpen) { closingParams.current = true; window.history.back() }; window.setTimeout(() => mapElement.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) } }} hideCity nearbyRadius={nearbyRadius} setNearbyRadius={value => { setNearbyRadius(value); if (searchScope === 'nearby') { setFocusRevision(0); setSelection(null) } }} onNearby={() => runSearch('nearby')} nearbyDisabled={location.busy || !homeLocation} nearbyTitle={homeLocation ? 'Найближчі товари з центром біля будиночка' : 'Оберіть адресу, поставте точку на мапі або натисніть «Моє місце»'} />}
+                {geoInputMode === 'nearby' && <SearchLocationControls location={location} pickingPoint={pickingPoint} onPickPoint={() => { pointPickerReturn.current = { paramsOpen, expanded }; setPointDraft(homeLocation); setParamsOpen(false); setExpanded(true); setPickingPoint(true) }} hideCity nearbyRadius={nearbyRadius} setNearbyRadius={value => { setNearbyRadius(value); if (searchScope === 'nearby') { setFocusRevision(0); setSelection(null) } }} onNearby={() => { if (paramsOpen) closeParams(); else runSearch('nearby') }} nearbyDisabled={location.busy || !homeLocation} nearbyTitle={homeLocation ? 'Найближчі товари з центром біля будиночка' : 'Оберіть адресу, поставте точку на мапі або натисніть «Моє місце»'} />}
                 <p className="map-search-hint" role="status">Зараз застосовано: {searchScope === 'nearby' ? homeLocation ? `Поруч з будиночком у радіусі ${nearbyRadius} км.` : 'Оберіть точку для пошуку поруч повторно.' : searchScope === 'city' ? `Пошук у ${searchCity?.name} і до ${radius} км за межами міста.` : searchScope === 'country' ? region ? `Пошук у всій області: ${region}.` : 'Місто не обрано — пошук по всій Україні.' : 'Пошук у видимій області та вибраному радіусі.'}{!loading && searchScope !== 'area' && ` Знайдено оголошень у поточному пошуку: ${visibleGeoGroups.length ? groupedCount : markers.length}.`}{searchCity && !homeLocation && ' Для пошуку поруч оберіть адресу або поставте точку на мапі.'}</p>
                 <div className="map-filter-row">
                     <div className="map-toggles"><label><input type="checkbox" checked={showProducts} onChange={(event) => { setShowProducts(event.target.checked); setSelection(null) }} /> Продавці</label><label><input type="checkbox" checked={showBuyRequests} onChange={(event) => { setShowBuyRequests(event.target.checked); setSelection(null) }} /> Запити покупців</label></div>
@@ -816,10 +822,11 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
             {!subscriptionId && !expanded && historyPanel && <div className="map-desktop-history">{historyPanel}</div>}
             <div className="map-canvas-wrapper">
                 <div ref={mapElement} className={'map-canvas' + (pickingPoint ? ' map-picking-point' : '')} aria-label="Мапа товарів, продавців та запитів" />
-                <button type="button" className="map-expand-button" onClick={() => { setExpanded((value) => !value); setExpandedFilters(false) }} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>
-                {loading && <span className="map-status" role="status">Оновлюємо результати…</span>}
-                {!loading && !areaMarkers.length && !visibleGeoGroups.length && <span className="map-status">{!showProducts && !showBuyRequests ? 'Увімкніть продавців або запити покупців' : 'Нічого не знайдено. Змініть пошук або перемістіть мапу.'}</span>}
-                <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>
+                {!pickingPoint && <button type="button" className="map-expand-button" onClick={() => { setExpanded((value) => !value); setExpandedFilters(false) }} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>}
+                {pickingPoint && <div className="map-point-picker-actions"><button type="button" className="map-point-picker-close" aria-label="Скасувати вибір точки" onClick={() => finishPointPicker(false)}>×</button><button type="button" className="primary-button" disabled={!pointDraft} onClick={() => finishPointPicker(true)}>Застосувати точку</button></div>}
+                {!pickingPoint && loading && <span className="map-status" role="status">Оновлюємо результати…</span>}
+                {!pickingPoint && !loading && !areaMarkers.length && !visibleGeoGroups.length && <span className="map-status">{!showProducts && !showBuyRequests ? 'Увімкніть продавців або запити покупців' : 'Нічого не знайдено. Змініть пошук або перемістіть мапу.'}</span>}
+                {!pickingPoint && <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>}
             </div>
             <div className="map-summary-wrap"><aside ref={summaryElement} tabIndex={-1} className="map-summary" aria-label="Результати пошуку на мапі" aria-busy={loading}>
                 <div className="map-summary-heading"><span className="eyebrow">{selection ? selection.label ? 'Обрана група' : 'Обрана точка' : subscriptionId ? 'За підпискою' : 'У видимій області'}</span>{selection && <button type="button" className="text-button" onClick={() => setSelection(null)}>← Усі результати</button>}</div>
