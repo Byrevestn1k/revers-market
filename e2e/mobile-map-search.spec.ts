@@ -110,6 +110,7 @@ test('mobile nearby search keeps its chosen map point and radius after reload', 
     await page.getByRole('button', { name: 'Параметри', exact: true }).click()
     await page.getByRole('button', { name: 'Поруч із точкою' }).click()
     const nearbyStyle = await page.locator('.map-nearby-button').evaluate(element => getComputedStyle(element).backgroundColor)
+    const nearbyBorder = await page.locator('.map-nearby-button').evaluate(element => getComputedStyle(element).boxShadow)
     await page.getByRole('button', { name: 'Поставити точку на мапі' }).click()
     const map = page.locator('.map-canvas'); await expect(map).toHaveClass(/map-picking-point/)
     await expect(map.locator('.leaflet-marker-icon:not(.search-point-pin)')).toHaveCount(0)
@@ -118,6 +119,7 @@ test('mobile nearby search keeps its chosen map point and radius after reload', 
     const pin = map.locator('.search-point-pin'), pinBox = (await pin.boundingBox())!
     await page.mouse.move(pinBox.x + pinBox.width / 2, pinBox.y + pinBox.height / 2)
     await page.mouse.down(); await page.mouse.move(pinBox.x + pinBox.width / 2 + 40, pinBox.y + pinBox.height / 2 + 40, { steps: 5 }); await page.mouse.up()
+    await expect(pin).toBeVisible()
     const movedPin = (await pin.boundingBox())!
     expect(movedPin.x - pinBox.x).toBeGreaterThan(25)
     await page.getByRole('button', { name: 'Застосувати точку' }).click()
@@ -134,6 +136,8 @@ test('mobile nearby search keeps its chosen map point and radius after reload', 
     const mainNearby = page.locator('.map-mobile-search').getByRole('button', { name: 'Знайти поруч', exact: true })
     await expect(mainNearby).toBeVisible()
     expect(await mainNearby.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(nearbyStyle)
+    expect(await mainNearby.evaluate(element => getComputedStyle(element).boxShadow)).toBe(nearbyBorder)
+    expect(nearbyBorder).not.toBe('none')
     await expect(map.locator('.search-point-pin')).toBeVisible()
     await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}').searchScope)).toBe('nearby')
     const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}'))
@@ -147,6 +151,7 @@ test('mobile nearby search keeps its chosen map point and radius after reload', 
     await page.getByRole('button', { name: 'Застосувати', exact: true }).click()
     await expect(map.locator('.search-point-pin')).toHaveCount(0)
     await expect(page.locator('.map-mobile-search').getByRole('button', { name: 'Знайти', exact: true })).toBeVisible()
+    expect(await page.locator('.map-mobile-search').getByRole('button', { name: 'Знайти', exact: true }).evaluate(element => getComputedStyle(element).boxShadow)).not.toBe(nearbyBorder)
     await page.getByRole('button', { name: 'Параметри', exact: true }).click()
     await page.getByRole('button', { name: 'Поруч із точкою' }).click()
     await page.getByRole('button', { name: 'Знайти поруч', exact: true }).click()
