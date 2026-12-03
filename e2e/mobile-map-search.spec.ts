@@ -204,3 +204,24 @@ test('removing a saved city searches nationwide and refocuses results', async ({
     expect(await page.locator('.map-mobile-active').evaluate(el => getComputedStyle(el).scrollbarWidth)).toBe('none')
     await page.close()
 })
+
+test('replaying saved city search centers the map on its location', async ({ browser }) => {
+    test.setTimeout(90000)
+    const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    await page.addInitScript(() => {
+        if (localStorage.getItem('qa-history-center-seeded')) return
+        localStorage.setItem('qa-history-center-seeded', '1')
+        localStorage.setItem('deshchotreba:map-search-history:guest', JSON.stringify([{ searchCity: { name: 'Рівне', latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 51.4, longitude: 26.25 }, zoom: 7, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: 'SELF_PICKUP', showProducts: true, showBuyRequests: false, mapQuery: 'раки', mapSearch: 'раки', searchIn: 'all', searchScope: 'city', resultPage: 1 }]))
+    })
+    await page.goto('/discover')
+    const entry = page.getByRole('button', { name: 'раки · Рівне · 2 км' })
+    await expect(entry).toBeVisible({ timeout: 60000 })
+    const skip = page.getByRole('button', { name: 'Пропустити вступ' }); if (await skip.isVisible()) await skip.click()
+    await entry.click()
+    await expect.poll(() => page.evaluate(() => Math.abs((JSON.parse(sessionStorage.getItem('discoverMapState') || '{}').center?.latitude || 0) - 50.6199)), { timeout: 60000 }).toBeLessThan(0.02)
+    await page.waitForTimeout(2000)
+    const center = await page.evaluate(() => JSON.parse(sessionStorage.getItem('discoverMapState') || '{}').center)
+    expect(Math.abs(center.latitude - 50.6199)).toBeLessThan(0.02)
+    expect(Math.abs(center.longitude - 26.2516)).toBeLessThan(0.02)
+    await page.close()
+})

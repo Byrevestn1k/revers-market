@@ -179,7 +179,8 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
         try { return JSON.parse(sessionStorage.getItem('discoverMapState') ?? 'null') as MapReturnState | null ?? historyState ?? null } catch { return historyState ?? null }
     })()).current
     const subscriptionId = new URLSearchParams(window.location.search).get('demandSubscription')
-    const historyRefocus = useRef((() => { try { const value = sessionStorage.getItem('mapHistoryRefocus') === '1'; sessionStorage.removeItem('mapHistoryRefocus'); return value } catch { return false } })()).current
+    const historyRefocus = useRef((() => { try { return sessionStorage.getItem('mapHistoryRefocus') === '1' } catch { return false } })()).current
+    useEffect(() => { if (historyRefocus) { try { sessionStorage.removeItem('mapHistoryRefocus') } catch { /* Search still works when storage is unavailable. */ } } }, [historyRefocus])
     const restoreUnfilteredCountry = Boolean(restored && restored.initialRegionZoom === undefined && restored.searchScope === 'country' && !restored.searchCity && !restored.region && !restored.geoZone && !restored.geoSettlement && !restored.localCategoryId && !restored.deliveryMethod && !restored.mapSearch && !restored.mapQuery && restored.searchIn === 'all' && restored.showProducts && restored.showBuyRequests && restored.radius === 2 && restored.nearbyRadius === 5)
     const [subscriptionResult, setSubscriptionResult] = useState<{ count: number; subscription: Partial<SubscriptionCriteria> & { category: { id: string; name: string } }; unmappedRequests: { id: string; title: string; geoArea: string; settlement: Settlement | null }[] } | null>(null)
     const location = useSearchLocation(request, userId, city, locationReady, Boolean(restored?.searchScope === 'country' || restored?.region), restored?.searchScope === 'nearby' ? restored.nearbyPoint : null, restored?.searchScope === 'nearby', restored?.searchCity)
