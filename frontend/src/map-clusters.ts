@@ -93,8 +93,19 @@ export function buildMapNodes(points: SellerProductPoint[], project: (point: Sel
         const group = samePoint.get(key) ?? []
         group.push(point); samePoint.set(key, group)
     }
+    const pointGroups = [...samePoint.values()]
+    if (options.mode === 'products') {
+        for (let index = 0; index < pointGroups.length; index++) {
+            const anchor = project(pointGroups[index][0])
+            for (let next = pointGroups.length - 1; next > index; next--) {
+                const other = project(pointGroups[next][0])
+                if (Math.hypot(anchor.x - other.x, anchor.y - other.y) < 28) pointGroups[index].push(...pointGroups.splice(next, 1)[0])
+            }
+        }
+    }
     const unique: SellerProductPoint[] = []
-    for (const group of samePoint.values()) {
+    for (const group of pointGroups) {
+        if (options.mode === 'products' && group.length > 1) { candidates.push(makeNode(group, 'cluster')); continue }
         if (options.zoom < 17 && options.mode !== 'products' && group.length > 1) { candidates.push(makeNode(group, 'cluster')); continue }
         if (addAtPoint(group)) continue
         const oneOwner = group.every(item => item.kind === group[0].kind && item.owner?.id && item.owner.id === group[0].owner?.id)

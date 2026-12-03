@@ -40,6 +40,24 @@ describe('map clusters', () => {
         expect(nodes[0]).toMatchObject({ type: 'cluster' })
         expect(nodes[0].items).toHaveLength(2)
     })
+    it('groups matching products at one point until that group is selected', () => {
+        const products = [point('honey-1', 'product'), point('honey-2', 'product')]
+        const productMode = { ...options, mode: 'products' as const, zoom: 17 }
+        expect(buildMapNodes(products.slice(0, 1), project, productMode).map(node => node.type)).toEqual(['product'])
+        const grouped = buildMapNodes(products, project, productMode)
+        expect(grouped).toHaveLength(1)
+        expect(grouped[0].type).toBe('cluster')
+        expect(grouped[0].items.map(item => item.id)).toEqual(['honey-1', 'honey-2'])
+        const revealed = buildMapNodes(products, project, { ...productMode, revealSelected: true, selectedIds: new Set(products.map(item => item.id)) })
+        expect(revealed.map(node => node.type)).toEqual(['product', 'product'])
+    })
+    it('groups matching products at nearby screen positions without joining distant ones', () => {
+        const products = [point('near-a', 'product', 50.45, 30.52), point('near-b', 'product', 50.451, 30.521), point('far', 'product', 50.55, 30.62)]
+        const projected = (item: SellerProductPoint) => ({ x: (item.longitude - 30.52) * 1000 + 100, y: (item.latitude - 50.45) * 1000 + 100 })
+        const nodes = buildMapNodes(products, projected, { ...options, mode: 'products', zoom: 17 })
+        expect(nodes.find(node => node.items.some(item => item.id === 'near-a'))?.items.map(item => item.id).sort()).toEqual(['near-a', 'near-b'])
+        expect(nodes.find(node => node.items.some(item => item.id === 'far'))?.type).toBe('product')
+    })
     it('reveals each selected listing at two shared coordinates without changing their positions', () => {
         const points = [point('a', 'product'), point('b', 'product'), point('c', 'product', 50.46, 30.53), point('d', 'product', 50.46, 30.53)]
         const nodes = buildMapNodes(points, project, { ...options, revealSelected: true, selectedIds: new Set(points.map(item => item.id)) })

@@ -828,6 +828,13 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 {!pickingPoint && loading && <span className="map-status" role="status">Оновлюємо результати…</span>}
                 {!pickingPoint && !loading && !areaMarkers.length && !visibleGeoGroups.length && <span className="map-status">{!showProducts && !showBuyRequests ? 'Увімкніть продавців або запити покупців' : 'Нічого не знайдено. Змініть пошук або перемістіть мапу.'}</span>}
                 {!pickingPoint && <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>}
+                {!pickingPoint && displayMode === 'products' && selection && scopedMarkers.length > 8 && <section className="map-matches-overlay" aria-label="Оголошення вибраної групи">
+                    <div className="map-matches-heading"><span>Забагато точок для карти — перегляньте {scopedMarkers.length} оголошень тут.</span><button type="button" aria-label="Закрити оголошення групи" onClick={() => setSelection(null)}>×</button></div>
+                    <div className="map-matches-list" tabIndex={0}>{scopedMarkers.map(item => <button type="button" className="map-match-card" key={markerKey(item)} onClick={() => openMarker(item)}>
+                        <span className="map-match-image">{item.photoUrl ? <img src={imageUrl(photoThumbnailUrl(item.photoUrl))} alt="" loading="lazy" /> : categoryById.get(item.category.id) ? <CategoryImage category={categoryById.get(item.category.id)!} /> : <span aria-hidden="true">📦</span>}</span>
+                        <strong>{item.kind === 'buyRequest' ? 'Шукає: ' : ''}{item.title}</strong>
+                    </button>)}</div>
+                </section>}
             </div>
             <div className="map-summary-wrap"><aside ref={summaryElement} tabIndex={-1} className="map-summary" aria-label="Результати пошуку на мапі" aria-busy={loading}>
                 <div className="map-summary-heading"><span className="eyebrow">{selection ? selection.label ? 'Обрана група' : 'Обрана точка' : subscriptionId ? 'За підпискою' : 'У видимій області'}</span>{selection && <button type="button" className="text-button" onClick={() => setSelection(null)}>← Усі результати</button>}</div>
