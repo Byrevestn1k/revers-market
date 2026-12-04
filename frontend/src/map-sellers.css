@@ -121,6 +121,14 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-view .map-result { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; text-align: left; background: transparent; border: 0; border-bottom: 1px solid #edf2ee; border-radius: 0; }
 .map-view .map-result > span:last-child { min-width: 0; flex: 1; }
 .map-view .map-result strong { display: block; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.map-view .map-result-details > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.5em; overflow: hidden; line-height: 1.25; }
+.map-view .map-result-nickname { color: #12634e; font-weight: 700; }
+.map-view .map-result .map-result-owner { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; }
+.map-view .map-result .map-result-rating { display: inline-flex; align-items: baseline; gap: 3px; color: #7a8580; white-space: nowrap; font-weight: 700; }
+.map-result-rating-rated { color: #6f5918; }
+.map-view .map-result .map-result-rating > span { display: inline; }
+.map-view .map-result .map-result-rating-rated { color: #6f5918; }
+.map-result-rating-rated > span { color: #c58d12; }
 .map-view .map-result small { display: block; margin-top: 4px; font-size: 11px; line-height: 1.4; color: #74817c; }
 .map-listing-result { border-bottom: 1px solid #edf2ee; }
 .map-listing-result .map-result { border-bottom: 0; padding-bottom: 5px; }
@@ -292,7 +300,7 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .map-view .map-result { padding: 5px 0; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture { width: 80px; height: 80px; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture .category-image { width: 80px; height: 80px; }
-  .map-view .map-result-details > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; line-height: 1.25; }
+  .map-view .map-result-details > strong { font-size: 14px; }
   .map-view .map-result-details .map-result-owner { color: #365b4c; }
   .map-view .map-result small { margin-top: 2px; }
   .map-listing-actions { padding: 3px 0; }

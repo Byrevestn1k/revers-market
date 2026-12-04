@@ -332,12 +332,12 @@ test('nearby product search shows matching listings instead of seller groups', a
     await page.close()
 })
 
-for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching group shows listings below map at ${width}px`, async ({ browser }) => {
+for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching group shows listings below map at ${width}px`, async ({ browser }, testInfo) => {
     test.setTimeout(90000)
     const page = await browser.newPage({ baseURL: process.env.E2E_BASE_URL, viewport: { width, height: 850 }, isMobile: width <= 390, hasTouch: width <= 390 })
     await page.addInitScript(() => sessionStorage.setItem('discoverMapState', JSON.stringify({ searchCity: null, nearbyPoint: { latitude: 50.6199, longitude: 26.2516 }, center: { latitude: 50.6199, longitude: 26.2516 }, zoom: 12, radius: 2, nearbyRadius: 5, geoZone: '', region: '', geoSettlement: null, localCategoryId: '', deliveryMethod: '', showProducts: true, showBuyRequests: false, mapQuery: 'мед', mapSearch: 'мед', searchIn: 'all', searchScope: 'nearby', resultPage: 1 })))
     const owner = { id: 'qa-seller', username: 'qa-seller', nickname: 'Пасічник', sellerRating: 10.5 }
-    const products = Array.from({ length: 15 }, (_, index) => ({ id: `qa-honey-${index}`, kind: 'product', title: `Мед ${index + 1}`, photoUrl: index === 0 ? 'https://example.test/honey.svg' : null, createdAt: '2026-03-04T10:30:00.000Z', latitude: 50.6199, longitude: 26.2516, geoZone: 'Рівне', distanceBand: 'поруч', category: { id: 'qa-category', name: 'Продукти' }, owner }))
+    const products = Array.from({ length: 15 }, (_, index) => ({ id: `qa-honey-${index}`, kind: 'product', title: index === 0 ? 'Мед натуральний запашний різнотрав’я у великій скляній банці з доставкою' : `Мед ${index + 1}`, photoUrl: index === 0 ? 'https://example.test/honey.svg' : null, createdAt: '2026-03-04T10:30:00.000Z', latitude: 50.6199, longitude: 26.2516, geoZone: 'Рівне', distanceBand: 'поруч', category: { id: 'qa-category', name: 'Продукти' }, owner: index === 1 ? { ...owner, sellerRating: null } : owner }))
     await page.route('**/api/map/markers?**', route => route.fulfill({ json: { markers: products, groups: [] } }))
     await page.route('**/api/products/qa-honey-14', route => route.fulfill({ json: { product: { id: 'qa-honey-14' } } }))
     await page.route('https://example.test/honey.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="orange"/></svg>' }))
@@ -356,7 +356,16 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
     await expect(page.locator('.map-group-guidance')).toHaveCount(1)
     const cards = page.locator('.map-result-list .map-listing-result'); await expect(cards).toHaveCount(15)
     await expect(cards.first()).toContainText('Пасічник')
-    await expect(cards.first()).toContainText('10.5/12')
+    await expect(cards.first().locator('.map-result-details > strong')).toHaveCSS('-webkit-line-clamp', '2')
+    await expect(cards.first().locator('.map-result-owner')).not.toContainText('Продавець:')
+    await expect(cards.first().locator('.map-result-rating')).toHaveText('10.5 ★')
+    await expect(cards.first().locator('.map-result-rating')).toHaveCSS('display', 'flex')
+    await expect(cards.first().locator('.map-result-rating')).toHaveAttribute('aria-label', 'Рейтинг продавця: 10.5 із 12')
+    await expect(cards.nth(1).locator('.map-result-rating')).toHaveText('0 ★')
+    await expect(cards.nth(1).locator('.map-result-rating')).toHaveAttribute('aria-label', 'Немає відгуків')
+    expect(await cards.first().locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(197, 141, 18)')
+    expect(await cards.nth(1).locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(122, 133, 128)')
+    if (width === 390) await cards.first().screenshot({ path: testInfo.outputPath('seller-card.png') })
     await expect(cards.first()).toContainText('Створено:')
     await expect(cards.first().locator('.map-result-picture img')).toBeVisible()
     await expect(cards.nth(1).locator('.map-result-picture .category-image')).toBeVisible()
