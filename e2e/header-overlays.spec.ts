@@ -15,6 +15,9 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`header overlays rem
     await menu.locator('summary').click()
     const install = menu.getByRole('button', { name: /Встановити застосунок/ })
     await expect(install).toBeVisible()
+    const menuBox = (await menu.locator('div').boundingBox())!
+    expect(menuBox.x).toBeGreaterThanOrEqual(0)
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width)
     await install.click()
     await expect(page.locator('.pwa-invitation')).toBeVisible()
     await page.close()
@@ -30,5 +33,8 @@ test('installed PWA displays installation status', async ({ browser }) => {
     await page.goto('/discover')
     await page.locator('.pwa-guest-menu summary').click()
     await expect(page.locator('.pwa-installed-label')).toHaveText('Застосунок уже встановлено')
+    const box = (await page.locator('.pwa-guest-menu div').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
     await page.close()
 })

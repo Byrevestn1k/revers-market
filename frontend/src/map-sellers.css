@@ -316,8 +316,7 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .public-home .market-language { gap: 2px; font-size: 12px; }
   .public-home .market-account { min-width: 36px; font-size: 0; }
   .public-home .market-account > span { font-size: 20px; }
-  .public-home .market-add { flex: 0 0 36px; min-height: 36px; padding: 0; font-size: 0; }
-  .public-home .market-add::before { content: '+'; font-size: 22px; }
+  .public-home .market-add { display: none; }
   .public-home .market-main { padding: .6rem .65rem 2.5rem; }
   .public-home .market-map { padding: .55rem; }
   .mobile-topbar { gap: 6px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
