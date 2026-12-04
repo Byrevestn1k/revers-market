@@ -367,6 +367,13 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
     expect(await cards.nth(1).locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(122, 133, 128)')
     if (width === 390) await cards.first().screenshot({ path: testInfo.outputPath('seller-card.png') })
     await expect(cards.first()).toContainText('Створено:')
+    if (width <= 390) {
+        const heart = (await cards.first().locator('.listing-favorite').boundingBox())!
+        const date = (await cards.first().locator('.map-result-date').boundingBox())!
+        const actions = (await cards.first().locator('.map-listing-actions').boundingBox())!
+        expect(heart.y + heart.height).toBeLessThanOrEqual(actions.y + 1)
+        expect(Math.abs((heart.y + heart.height / 2) - (date.y + date.height / 2))).toBeLessThan(30)
+    }
     await expect(cards.first().locator('.map-result-picture img')).toBeVisible()
     await expect(cards.nth(1).locator('.map-result-picture .category-image')).toBeVisible()
     await expect(cards.first().locator('.map-result')).not.toContainText('Продукти')

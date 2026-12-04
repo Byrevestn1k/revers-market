@@ -300,6 +300,8 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .map-view .map-result { padding: 5px 0; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture { width: 80px; height: 80px; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture .category-image { width: 80px; height: 80px; }
+  .map-view .map-listing-result:not(.map-profile-result) > .listing-favorite { top: 46px; right: 7px; bottom: auto; }
+  .map-view .map-listing-result:not(.map-profile-result) .map-result-owner, .map-view .map-listing-result:not(.map-profile-result) .map-result-date { padding-right: 44px; }
   .map-view .map-result-details > strong { font-size: 14px; }
   .map-view .map-result-details .map-result-owner { color: #365b4c; }
   .map-view .map-result small { margin-top: 2px; }
