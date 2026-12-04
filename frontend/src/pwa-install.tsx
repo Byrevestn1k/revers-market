@@ -22,7 +22,7 @@ export function PwaInstallMenu() {
         media.addEventListener('change', update)
         return () => { window.removeEventListener('appinstalled', finish); media.removeEventListener('change', update) }
     }, [])
-    if (isInstalled) return null
+    if (isInstalled) return <span className="pwa-installed-label">Застосунок уже встановлено</span>
     return <button type="button" onClick={() => window.dispatchEvent(new Event('pwa:open-install'))}>Встановити застосунок <span>›</span></button>
 }
 
