@@ -95,6 +95,9 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-preview-actions, .map-listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .map-preview-actions .primary-button { flex: 1; justify-content: center; }
 .map-listing-actions { padding: 4px 0 12px; }
+.map-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; }
+.map-card-meta .map-result-date { color: #74817c; font-size: 11px; line-height: 1.4; }
+.map-card-meta > .listing-favorite { position: static; flex: 0 0 44px; margin-left: auto; }
 .map-listing-actions button { padding: 7px 9px; border: 1px solid #d6e4dc; border-radius: 6px; background: #fff; color: #176b47; font-size: 11px; text-align: left; }
 .map-listing-active { border-radius: 8px; background: #eaf5ed; box-shadow: inset 3px 0 #17825a; padding: 0 8px; }
 .map-listing-active .map-result strong::before { content: '● '; color: #17825a; }
@@ -292,22 +295,22 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .map-view .map-summary-wrap, .map-view .map-summary { max-height: none; }
   .map-view .map-summary { padding: 10px; }
   .map-view .map-summary.map-summary-selected { display: flex; flex-direction: column; }
-  .map-summary-selected .map-result-list { order: -2; }
-  .map-summary-selected .map-carousel-controls { order: -1; }
+  .map-summary-selected .map-carousel { order: -2; }
   .map-view .map-summary h2 { font-size: 16px; }
-  .map-view .map-result-list { display: flex; gap: 8px; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 2px 25px 7px 0; margin: .4rem 0; }
-  .map-view .map-result-list > .map-listing-result { flex: 0 0 min(78vw, 280px); min-width: 0; padding: 7px; border: 1px solid #dce7df; border-radius: 10px; scroll-snap-align: start; }
+  .map-carousel { position: relative; min-width: 0; }
+  .map-carousel-scrollable { padding: 0 32px; }
+  .map-view .map-result-list { display: flex; gap: 8px; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 2px 12px 7px 0; margin: .4rem 0; }
+  .map-view .map-result-list > .map-listing-result { flex: 0 0 min(68vw, 260px); min-width: 0; padding: 7px; border: 1px solid #dce7df; border-radius: 10px; scroll-snap-align: start; }
   .map-view .map-result { padding: 5px 0; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture { width: 80px; height: 80px; }
   .map-view .map-listing-result:not(.map-profile-result) .map-result-picture .category-image { width: 80px; height: 80px; }
-  .map-view .map-listing-result:not(.map-profile-result) > .listing-favorite { top: 46px; right: 7px; bottom: auto; }
-  .map-view .map-listing-result:not(.map-profile-result) .map-result-owner, .map-view .map-listing-result:not(.map-profile-result) .map-result-date { padding-right: 44px; }
   .map-view .map-result-details > strong { font-size: 14px; }
   .map-view .map-result-details .map-result-owner { color: #365b4c; }
   .map-view .map-result small { margin-top: 2px; }
   .map-listing-actions { padding: 3px 0; }
-  .map-carousel-controls { display: flex; justify-content: flex-end; gap: 5px; }
-  .map-carousel-controls button { width: 36px; height: 32px; border: 1px solid #c9ded0; border-radius: 7px; background: white; color: #185c40; }
+  .map-carousel-controls { position: absolute; inset: 0; z-index: 3; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+  .map-carousel-controls button { display: grid; place-items: center; width: 30px; height: 44px; padding: 0; border: 1px solid #b7d7c1; border-radius: 15px; background: #f7fcf8; color: #12634e; font-size: 27px; line-height: 1; box-shadow: 0 2px 7px #17372f20; pointer-events: auto; }
+  .map-carousel-controls button:focus-visible { outline: 3px solid #17825a; outline-offset: 2px; }
   .map-summary-arrow { display: none; }
   .market-search-section h1 { margin: .3rem 0 .6rem; font-size: clamp(1.15rem, 5vw, 1.45rem); line-height: 1.15; }
   .public-home .market-header-inner { min-height: 52px; padding: 5px max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left)); gap: 7px; flex-wrap: nowrap; }

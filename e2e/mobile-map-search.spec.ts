@@ -366,13 +366,24 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
     expect(await cards.first().locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(197, 141, 18)')
     expect(await cards.nth(1).locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(122, 133, 128)')
     if (width === 390) await cards.first().screenshot({ path: testInfo.outputPath('seller-card.png') })
-    await expect(cards.first()).toContainText('Створено:')
+    await expect(cards.first().locator('.map-result-date')).toContainText('2026')
+    await expect(cards.first()).not.toContainText('Створено:')
     if (width <= 390) {
         const heart = (await cards.first().locator('.listing-favorite').boundingBox())!
         const date = (await cards.first().locator('.map-result-date').boundingBox())!
-        const actions = (await cards.first().locator('.map-listing-actions').boundingBox())!
-        expect(heart.y + heart.height).toBeLessThanOrEqual(actions.y + 1)
+        for (const action of await cards.first().locator('.map-listing-actions button').all()) {
+            const box = (await action.boundingBox())!
+            const overlaps = heart.x < box.x + box.width && heart.x + heart.width > box.x && heart.y < box.y + box.height && heart.y + heart.height > box.y
+            expect(overlaps).toBe(false)
+        }
         expect(Math.abs((heart.y + heart.height / 2) - (date.y + date.height / 2))).toBeLessThan(30)
+        const list = page.locator('.map-result-list'), previous = page.getByRole('button', { name: 'Попередні результати' }), next = page.getByRole('button', { name: 'Наступні результати' })
+        const listBox = (await list.boundingBox())!, leftBox = (await previous.boundingBox())!, rightBox = (await next.boundingBox())!
+        expect(leftBox.x + leftBox.width).toBeLessThanOrEqual(listBox.x + 1)
+        expect(rightBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1)
+        expect(Math.abs((leftBox.y + leftBox.height / 2) - (listBox.y + listBox.height / 2))).toBeLessThan(8)
+        await next.click(); await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
+        await previous.click(); await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBe(0)
     }
     await expect(cards.first().locator('.map-result-picture img')).toBeVisible()
     await expect(cards.nth(1).locator('.map-result-picture .category-image')).toBeVisible()
