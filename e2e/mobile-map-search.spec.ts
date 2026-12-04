@@ -365,7 +365,6 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
     await expect(cards.nth(1).locator('.map-result-rating')).toHaveAttribute('aria-label', 'Немає відгуків')
     expect(await cards.first().locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(197, 141, 18)')
     expect(await cards.nth(1).locator('.map-result-rating > span').evaluate(element => getComputedStyle(element).color)).toBe('rgb(122, 133, 128)')
-    if (width === 390) await cards.first().screenshot({ path: testInfo.outputPath('seller-card.png') })
     await expect(cards.first().locator('.map-result-date')).toContainText('2026')
     await expect(cards.first()).not.toContainText('Створено:')
     if (width <= 390) {
@@ -379,11 +378,21 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
         expect(Math.abs((heart.y + heart.height / 2) - (date.y + date.height / 2))).toBeLessThan(30)
         const list = page.locator('.map-result-list'), previous = page.getByRole('button', { name: 'Попередні результати' }), next = page.getByRole('button', { name: 'Наступні результати' })
         const listBox = (await list.boundingBox())!, leftBox = (await previous.boundingBox())!, rightBox = (await next.boundingBox())!
-        expect(leftBox.x + leftBox.width).toBeLessThanOrEqual(listBox.x + 1)
-        expect(rightBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1)
+        expect(leftBox.x).toBeCloseTo(listBox.x, 0)
+        expect(rightBox.x + rightBox.width).toBeCloseTo(listBox.x + listBox.width, 0)
         expect(Math.abs((leftBox.y + leftBox.height / 2) - (listBox.y + listBox.height / 2))).toBeLessThan(8)
         await next.click(); await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
         await previous.click(); await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBe(0)
+        expect(await list.evaluate(element => getComputedStyle(element).scrollSnapType)).toBe('none')
+        await list.evaluate(element => { element.scrollLeft = 73 })
+        await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBe(73)
+        const touch = await page.context().newCDPSession(page)
+        const y = listBox.y + listBox.height / 2
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: listBox.x + listBox.width - 45, y }] })
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: listBox.x + 65, y }] })
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await expect.poll(() => list.evaluate(element => element.scrollLeft)).toBeGreaterThan(73)
+        await touch.detach()
     }
     await expect(cards.first().locator('.map-result-picture img')).toBeVisible()
     await expect(cards.nth(1).locator('.map-result-picture .category-image')).toBeVisible()
