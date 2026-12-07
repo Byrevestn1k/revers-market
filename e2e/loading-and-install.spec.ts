@@ -18,6 +18,11 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`install icon and ma
   await expect(loading).toBeVisible({ timeout: 60000 })
   await expect(loading.locator('svg')).toBeVisible()
   await expect(loading.locator('.loading-map-pin')).toHaveCount(3)
+  await expect(loading.locator('.loading-map-pin-two path')).toBeVisible()
+  const canvasBox = (await page.locator('.map-canvas-wrapper').boundingBox())!
+  const loadingBox = (await loading.boundingBox())!
+  expect(Math.abs(loadingBox.x + loadingBox.width / 2 - canvasBox.x - canvasBox.width / 2)).toBeLessThan(3)
+  expect(Math.abs(loadingBox.y + loadingBox.height / 2 - canvasBox.y - canvasBox.height / 2)).toBeLessThan(3)
   await expect(loading.locator('.loading-map-outline')).toHaveCSS('animation-name', 'none')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
   await page.close()

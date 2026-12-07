@@ -7,5 +7,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
 }
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><Suspense fallback={<LoadingIndicator />}><Entry /></Suspense></StrictMode>,
+  <StrictMode><Suspense fallback={<LoadingIndicator fullPage />}><Entry /></Suspense></StrictMode>,
 );

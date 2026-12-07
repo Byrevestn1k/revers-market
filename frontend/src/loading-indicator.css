@@ -1,13 +1,14 @@
-.loading-map { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 150px; padding: 18px; color: #386452; font-size: 14px; text-align: center; }
-.loading-map svg { width: 96px; height: 60px; overflow: visible; }
+.loading-map { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: min(42vh, 300px); padding: 18px; color: #386452; font-size: 14px; text-align: center; }
+.loading-map svg { width: 144px; height: 89px; overflow: visible; }
+.loading-map-full-page { min-height: 100dvh; box-sizing: border-box; }
 .loading-map-outline, .loading-map-road { stroke: #83b99a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 320; animation: loading-map-draw 2.8s ease-in-out infinite; }
 .loading-map-road { stroke: #d1ad66; stroke-width: 2.5; stroke-dasharray: 120; animation-delay: .2s; }
 .loading-map-pin { fill: #087d36; transform-box: fill-box; transform-origin: center; animation: loading-map-appear 2.8s ease-in-out infinite; }
 .loading-map-pin circle + circle { fill: #fff; }
 .loading-map-pin-two { animation-delay: .3s; }
 .loading-map-pin-three { animation-delay: .6s; }
-.loading-map-compact { display: flex; gap: 6px; min-height: 0; padding: 0; font-size: 11px; }
-.loading-map-compact svg { width: 34px; height: 22px; flex: none; }
+.loading-map-compact { display: grid; gap: 5px; min-height: 0; padding: 2px; font-size: 12px; }
+.loading-map-compact svg { width: 104px; height: 64px; }
 @keyframes loading-map-draw { 0% { stroke-dashoffset: 320; opacity: .35; } 45%, 75% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .35; } }
 @keyframes loading-map-appear { 0%, 18% { opacity: 0; transform: scale(.5); } 35%, 75% { opacity: 1; transform: scale(1); } 100% { opacity: .25; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .loading-map-outline, .loading-map-road, .loading-map-pin { animation: none; } }

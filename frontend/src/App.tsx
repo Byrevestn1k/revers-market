@@ -854,7 +854,7 @@ function MapView({ categories, openProduct, openRequest, openProfile, notify, ci
                 <div ref={mapElement} className={'map-canvas' + (pickingPoint ? ' map-picking-point' : '')} aria-label="Мапа товарів, продавців та запитів" />
                 {!pickingPoint && <button type="button" className="map-expand-button" onClick={() => { setExpanded((value) => !value); setExpandedFilters(false) }} aria-pressed={expanded}>{expanded ? '↙ Згорнути' : '⛶ Розгорнути'}</button>}
                 {pickingPoint && <div className="map-point-picker-actions"><button type="button" className="map-point-picker-close" aria-label="Скасувати вибір точки" onClick={() => finishPointPicker(false)}>×</button><button type="button" className="primary-button" disabled={!pointDraft} onClick={() => finishPointPicker(true)}>Застосувати точку</button></div>}
-                {!pickingPoint && loading && <div className="map-status"><LoadingIndicator compact text="Оновлюємо результати…" /></div>}
+                {!pickingPoint && loading && <div className="map-status map-status-loading"><LoadingIndicator compact text="Оновлюємо результати…" /></div>}
                 {!pickingPoint && !loading && !areaMarkers.length && !visibleGeoGroups.length && <span className="map-status">{!showProducts && !showBuyRequests ? 'Увімкніть продавців або запити покупців' : 'Нічого не знайдено. Змініть пошук або перемістіть мапу.'}</span>}
                 {!pickingPoint && <span className="map-displacement-note">Лінія з’єднує оголошення з його місцем</span>}
 
