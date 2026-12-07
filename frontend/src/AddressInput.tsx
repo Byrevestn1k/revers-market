@@ -4,8 +4,8 @@ import SettlementPicker from './SettlementPicker'
 import { findSettlements, hereRequest, joinHouseNumber, matchesHouseNumber, normalizeHouseNumber, splitHouseNumber, matchesSettlement, matchesStreet, normalizePlace, resolveSettlement, savedAddressParts, searchStreets, settlementLabel, type HereItem, type SelectedSettlement, type Settlement } from './settlement-model'
 import './listing-ui.css'
 
-type Props = { initialValue?: string; value?: AddressValue; onChange?: (value: AddressValue) => void; onBusyChange?: (busy: boolean) => void; name?: string; requireStreet?: boolean; openRequest?: number }
-export default function AddressInput({ initialValue = '', value, onChange, onBusyChange, name = 'exactAddress', requireStreet = true, openRequest = 0 }: Props) {
+type Props = { initialValue?: string; value?: AddressValue; onChange?: (value: AddressValue) => void; onBusyChange?: (busy: boolean) => void; name?: string; requireStreet?: boolean; openRequest?: number; allowApproximate?: boolean }
+export default function AddressInput({ initialValue = '', value, onChange, onBusyChange, name = 'exactAddress', requireStreet = true, openRequest = 0, allowApproximate = false }: Props) {
     const [saved, setSaved] = useState(initialValue)
     const [open, setOpen] = useState(false)
     const [selected, setSelected] = useState<SelectedSettlement | null>(null)
@@ -16,6 +16,7 @@ export default function AddressInput({ initialValue = '', value, onChange, onBus
     const [streetChosen, setStreetChosen] = useState(false)
     const [streetResults, setStreetResults] = useState<HereItem[]>([])
     const [houseResults, setHouseResults] = useState<HereItem[]>([])
+    const [chosenHouse, setChosenHouse] = useState<HereItem | null>(null)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [unconfirmed, setUnconfirmed] = useState(false)
@@ -67,7 +68,7 @@ export default function AddressInput({ initialValue = '', value, onChange, onBus
         setSelected(value?.settlement ?? null)
         const houseParts = splitHouseNumber(parts.house)
         setStreet(parts.street); setHouse(houseParts.number); setLetter(houseParts.letter)
-        setStreetChosen(false); setStreetResults([]); setError(''); setUnconfirmed(false); setOpen(true)
+        setStreetChosen(false); setStreetResults([]); setChosenHouse(null); setError(''); setUnconfirmed(false); setOpen(true)
         if (value?.settlement && !value.settlement.hereId) {
             const current = operation.current
             setBusy(true)
@@ -78,7 +79,7 @@ export default function AddressInput({ initialValue = '', value, onChange, onBus
     }
     const choose = async (item: Settlement | null) => {
         const current = ++operation.current
-        setSelected(item); setStreet(''); setHouse(''); setLetter(''); setStreetChosen(false); setStreetResults([]); setError(''); setUnconfirmed(false)
+        setSelected(item); setStreet(''); setHouse(''); setLetter(''); setChosenHouse(null); setStreetChosen(false); setStreetResults([]); setError(''); setUnconfirmed(false)
         if (!item) return
         setBusy(true)
         try { const resolved = await resolveSettlement(item); if (current === operation.current) setSelected(resolved) }
@@ -100,6 +101,13 @@ export default function AddressInput({ initialValue = '', value, onChange, onBus
         let coordinates: Coordinates | null = !street.trim() ? selected.coordinates ?? null : address === value?.address ? value.coordinates : null
         if (street.trim()) {
             try {
+                if (allowApproximate && chosenHouse?.houseNumberType === 'interpolated' && matchesHouseNumber(chosenHouse.address?.houseNumber, houseNumber)) {
+                    const [item] = await hereRequest('lookup', { id: chosenHouse.id })
+                    if (!item?.position || item.resultType !== 'houseNumber' || item.houseNumberType !== 'interpolated' || !matchesSettlement(item, selected) || !matchesStreet(item.address?.street, street) || !matchesHouseNumber(item.address?.houseNumber, houseNumber) || !validCoordinates({ latitude: item.position.lat, longitude: item.position.lng })) throw new Error('Не вдалося підтвердити приблизну точку саме цієї адреси. Оберіть точку вручну на мапі.')
+                    if (current !== operation.current) return
+                    saveAddress({ latitude: item.position.lat, longitude: item.position.lng })
+                    return
+                }
                 if (!selected.hereId) {
                     const siblings = await findSettlements(selected.name)
                     if (siblings.some(other => other.code !== selected.code && normalizePlace(other.name) === normalizePlace(selected.name) && other.region === selected.region && (other.district === selected.district || selected.type === 'city'))) throw new Error('HERE не розрізняє ці однойменні пункти. Адресу можна зберегти без автоматичної точки та вказати координати вручну.')
@@ -125,12 +133,12 @@ export default function AddressInput({ initialValue = '', value, onChange, onBus
             <button type="button" className="modal-close" aria-label="Закрити адресу" onClick={close}>×</button><strong>Вибір адреси</strong>
             <p>{requireStreet ? 'Оберіть населений пункт, вулицю та будинок.' : 'Оберіть населений пункт. Вулиця й будинок допоможуть точніше визначити місце на мапі.'}</p>
             <SettlementPicker value={selected} legacyName={value?.city ?? ''} onChange={choose} disabled={busy} />
-            <div className="address-street-row"><label>Вулиця<input value={street} disabled={busy || !selected} maxLength={200} autoComplete="off" placeholder="Назва вулиці" onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} onChange={event => { operation.current++; setStreet(event.target.value); setHouse(''); setLetter(''); setStreetChosen(false); setStreetResults([]); setError('') }} />
-                {streetResults.length > 0 && <div className="address-results">{streetResults.map(item => <button type="button" key={item.id} onClick={() => { setStreet(item.address?.street || item.title); setStreetChosen(true); setStreetResults([]) }}><b>{item.address?.street || item.title}</b><small>{selected && settlementLabel(selected)}</small></button>)}</div>}
-            </label><label>Будинок<input value={house} disabled={busy || !selected || !street.trim()} maxLength={40} placeholder="12" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void apply() } }} onChange={event => { const parts = splitHouseNumber(event.target.value); setHouse(parts.number); if (parts.letter) setLetter(parts.letter); setError(''); setUnconfirmed(false) }} />{houseResults.length > 0 && <div className="address-results">{houseResults.map(item => <button type="button" key={item.id} onClick={() => { const parts = splitHouseNumber(item.address?.houseNumber || ''); setHouse(parts.number); setLetter(parts.letter); setHouseResults([]) }}><b>{item.address?.label || item.title}</b><small>{item.houseNumberType === 'PA' ? 'Адреса будинку' : 'Приблизна адреса — потрібна точка на мапі'}</small></button>)}</div>}</label><label>Літера (необов’язково)<input value={letter} disabled={busy || !selected || !street.trim() || !house.trim()} maxLength={1} autoComplete="off" placeholder="А" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void apply() } }} onChange={event => { const next = event.target.value.trim(); if (!next || /^[a-zа-яіїєґ]$/iu.test(next)) { setLetter(next.toLocaleUpperCase('uk-UA')); setError(''); setUnconfirmed(false) } }} /></label></div>
-            {error && <span className="field-error" role="status">{error}</span>}
+            <div className="address-street-row"><label>Вулиця<input value={street} disabled={busy || !selected} maxLength={200} autoComplete="off" placeholder="Назва вулиці" onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} onChange={event => { operation.current++; setChosenHouse(null); setStreet(event.target.value); setHouse(''); setLetter(''); setStreetChosen(false); setStreetResults([]); setError('') }} />
+                {streetResults.length > 0 && <div className="address-results">{streetResults.map(item => <button type="button" key={item.id} onClick={() => { setChosenHouse(null); setStreet(item.address?.street || item.title); setStreetChosen(true); setStreetResults([]) }}><b>{item.address?.street || item.title}</b><small>{selected && settlementLabel(selected)}</small></button>)}</div>}
+            </label><label>Будинок<input value={house} disabled={busy || !selected || !street.trim()} maxLength={40} placeholder="12" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void apply() } }} onChange={event => { const parts = splitHouseNumber(event.target.value); setChosenHouse(null); setHouse(parts.number); if (parts.letter) setLetter(parts.letter); setError(''); setUnconfirmed(false) }} />{houseResults.length > 0 && <div className="address-results">{houseResults.map(item => <button type="button" key={item.id} onClick={() => { const parts = splitHouseNumber(item.address?.houseNumber || ''); setHouse(parts.number); setLetter(parts.letter); setChosenHouse(item); setHouseResults([]) }}><b>{item.address?.label || item.title}</b><small>{item.houseNumberType === 'PA' ? 'Адреса будинку' : 'Приблизна адреса — потрібна точка на мапі'}</small></button>)}</div>}</label><label>Літера (необов’язково)<input value={letter} disabled={busy || !selected || !street.trim() || !house.trim()} maxLength={1} autoComplete="off" placeholder="А" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void apply() } }} onChange={event => { const next = event.target.value.trim(); if (!next || /^[a-zа-яіїєґ]$/iu.test(next)) { setChosenHouse(null); setLetter(next.toLocaleUpperCase('uk-UA')); setError(''); setUnconfirmed(false) } }} /></label></div>
+            {allowApproximate && chosenHouse?.houseNumberType === 'interpolated' && <p className="form-hint" role="status">HERE надає приблизне розташування цієї адреси. Перевірте точку на мапі після застосування.</p>}{error && <span className="field-error" role="status">{error}</span>}
             {unconfirmed && !busy && selected && <button type="button" className="outline-button" onClick={() => saveAddress(null)}>Зберегти адресу без координат</button>}
-            <div className="address-dialog-actions"><button type="button" className="outline-button" onClick={close}>Скасувати</button><button type="button" className="primary-button" disabled={busy || !selected || (requireStreet && (!street.trim() || !house.trim()))} onClick={apply}>{busy ? 'Визначаємо місце…' : 'Застосувати'}</button></div>
+            <div className="address-dialog-actions"><button type="button" className="outline-button" onClick={close}>Скасувати</button><button type="button" className="primary-button" disabled={busy || !selected || (requireStreet && (!street.trim() || !house.trim()))} onClick={apply}>{busy ? 'Визначаємо місце…' : allowApproximate && chosenHouse?.houseNumberType === 'interpolated' ? 'Застосувати приблизну точку' : 'Застосувати'}</button></div>
         </div></div>}
     </div>
 }

@@ -182,6 +182,6 @@ export default function SearchLocationControls({ location, nearbyRadius, setNear
             <button type="button" className="outline-button" disabled={busy} onClick={() => { setOpen(false); onPickPoint?.() }}>Поставити точку на карті</button>
             <button type="button" className="outline-button" disabled={busy} onClick={() => { setOpen(false); location.locate() }}>Моє місцезнаходження</button>
         </div></div>}
-        <div className="map-manual-address"><AddressInput value={address} onChange={value => { void location.changeAddress(value); setOpen(false) }} onBusyChange={location.setAddressBusy} name="searchAddress" requireStreet={false} openRequest={manualRequest} /></div>
+        <div className="map-manual-address"><AddressInput value={address} onChange={value => { void location.changeAddress(value); setOpen(false) }} onBusyChange={location.setAddressBusy} name="searchAddress" requireStreet={false} openRequest={manualRequest} allowApproximate /></div>
     </div>
 }
