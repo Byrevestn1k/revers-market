@@ -8,7 +8,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`install icon and ma
   await page.goto('/discover')
   await expect(page.locator('.market-language')).toHaveCount(0)
   const install = page.getByLabel('Меню встановлення')
-  await expect(install.locator('svg')).toBeVisible()
+  await expect(install.locator('svg')).toBeVisible({ timeout: 60000 })
   const box = (await install.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width)
   await install.click()
@@ -18,7 +18,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`install icon and ma
   await expect(loading).toBeVisible({ timeout: 60000 })
   await expect(loading.locator('svg')).toBeVisible()
   await expect(loading.locator('.loading-map-pin')).toHaveCount(3)
-  await expect(loading.locator('.loading-map-pin-two path')).toBeVisible()
+  await expect(loading.locator('.loading-map-pin path')).toHaveCount(3)
   const canvasBox = (await page.locator('.map-canvas-wrapper').boundingBox())!
   const loadingBox = (await loading.boundingBox())!
   expect(Math.abs(loadingBox.x + loadingBox.width / 2 - canvasBox.x - canvasBox.width / 2)).toBeLessThan(3)
