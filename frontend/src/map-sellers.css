@@ -327,3 +327,16 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
   .public-home .market-header-inner { gap: .5rem; }
   .public-home .market-logo { width: 150px; }
 }
+.map-compact-location { display: grid; gap: 5px; min-width: 0; margin: 10px 0; font-size: 12px; color: #5d7269; }
+.map-compact-address { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid #ccdcd1; border-radius: 8px; background: #fff; }
+.map-compact-address > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-compact-address > button { flex: none; }
+.map-compact-address-invalid { border-color: #c73434; }
+.map-compact-location .field-error { margin: 0; color: #b42318; }
+.map-manual-address .address-display { display: none; }
+.map-location-group .address-dialog-backdrop { z-index: 1600; }
+.map-address-choice-backdrop { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 12px; background: #102c3670; }
+.map-address-choice { display: grid; gap: 10px; width: min(100%, 390px); max-height: 90dvh; overflow: auto; padding: 16px; border-radius: 12px; background: #fff; }
+.map-address-choice-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.map-address-choice-heading button { border: 0; background: transparent; color: #176338; font-size: 26px; cursor: pointer; }
+.map-address-choice p { overflow-wrap: anywhere; margin: 0; }
