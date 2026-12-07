@@ -44,3 +44,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 760px) {
     .auth-story .brand { width: min(320px, 100%); margin-bottom: 2rem; }
 }
+.auth-story h1 em { color: #c92822; font-style: normal; }

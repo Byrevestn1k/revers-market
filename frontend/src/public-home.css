@@ -77,3 +77,4 @@
     .market-map { padding: 1rem; }
     .market-product > img, .market-product-placeholder { height: 140px; }
 }
+.market-search-section h1 em { color: #c92822; font-style: normal; }
