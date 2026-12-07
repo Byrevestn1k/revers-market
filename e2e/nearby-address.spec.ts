@@ -21,7 +21,7 @@ for (const width of [320, 390, 1280]) test(`nearby address validation and contro
     await expect(page.getByRole('dialog', { name: 'Вибір адреси' })).toBeVisible()
     await page.getByRole('button', { name: 'Закрити адресу' }).click()
     await dialog.getByRole('button', { name: 'Моє місцезнаходження' }).click()
-    await expect(page.locator('.map-location-group')).toContainText('Не вдалося визначити місце')
+    await expect(page.locator('.map-location-group')).toContainText('Доступ до геолокації')
     await page.getByRole('button', { name: 'Змінити', exact: true }).click()
     await dialog.getByRole('button', { name: 'Поставити точку на карті' }).click()
     const map = page.locator('.map-canvas')
@@ -65,7 +65,7 @@ test('manual city choice preserves its confirmed search point', async ({ browser
     await page.addInitScript(() => { localStorage.setItem('deshchotreba-onboarding-v1', 'done'); localStorage.setItem('pwa-install-dismissed', '1') })
     const settlement = { code: 'qa-rivne', name: 'Рівне', type: 'city', district: 'Рівненський район', region: 'Рівненська область', community: 'Рівненська' }
     await page.route('**/api/settlements?**', route => route.fulfill({ json: { settlements: [settlement], regions: ['Рівненська область'], total: 1 } }))
-    await page.route('https://geocode.search.hereapi.com/**', route => { const isStreet = new URL(route.request().url()).searchParams.get('q')?.includes('Соборна'); return route.fulfill({ json: { items: [{ id: 'qa-rivne', title: 'Рівне', resultType: isStreet ? 'houseNumber' : 'locality', address: { city: 'Рівне', county: 'Рівненська область', state: 'Рівненська область', countryCode: 'UKR', street: 'Соборна', houseNumber: '10' }, position: { lat: 50.6199, lng: 26.2516 } }] } }) })
+    await page.route('https://geocode.search.hereapi.com/**', route => { const isStreet = new URL(route.request().url()).searchParams.get('q')?.includes('Соборна'); return route.fulfill({ json: { items: [{ id: 'qa-rivne', title: 'Рівне', resultType: isStreet ? 'houseNumber' : 'locality', houseNumberType: isStreet ? 'PA' : undefined, address: { city: 'Рівне', county: 'Рівненська область', state: 'Рівненська область', countryCode: 'UKR', street: 'Соборна', houseNumber: '10' }, position: { lat: 50.6199, lng: 26.2516 } }] } }) })
     await page.goto('/discover')
     await page.getByRole('button', { name: 'Параметри', exact: true }).click()
     await page.getByRole('button', { name: 'Знайти поруч', exact: true }).click()

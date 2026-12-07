@@ -2,7 +2,7 @@ import type { Coordinates } from './address-model'
 
 export type Settlement = { code: string; name: string; type: 'city' | 'town' | 'village'; district: string; region: string; community: string }
 export type SelectedSettlement = Settlement & { coordinates?: Coordinates | null; hereId?: string; hereDistrict?: string }
-export type HereItem = { id: string; title: string; resultType?: string; localityType?: string; address?: { city?: string; district?: string; subdistrict?: string; county?: string; state?: string; countryCode?: string; street?: string; houseNumber?: string }; position?: { lat: number; lng: number } }
+export type HereItem = { id: string; title: string; resultType?: string; localityType?: string; houseNumberType?: string; scoring?: { fieldScore?: { houseNumber?: number } }; address?: { label?: string; city?: string; district?: string; subdistrict?: string; county?: string; state?: string; countryCode?: string; street?: string; houseNumber?: string }; position?: { lat: number; lng: number } }
 export const settlementType = (item: Settlement) => ({ city: 'місто', town: 'селище', village: 'село' })[item.type]
 export const settlementLabel = (item: Settlement) => [settlementType(item), item.name, item.district || 'без району', item.region].join(', ')
 export const normalizePlace = (name: string) => name.toLocaleLowerCase('uk-UA').trim().replace(/^(?:місто|селище|село|смт\.?|м\.|с\.|с-ще)\s+/u, '').replace(/[’ʼ`]/g, "'").replace(/\s+/g, ' ')
@@ -14,7 +14,8 @@ export function joinHouseNumber(number: string, letter = ''): string {
     const parts = splitHouseNumber(number)
     return parts.number ? parts.number + (letter.trim() || parts.letter).toLocaleUpperCase('uk-UA') : ''
 }
-export const matchesHouseNumber = (actual: string | undefined, entered: string) => Boolean(actual && entered.trim()) && joinHouseNumber(actual ?? '') === joinHouseNumber(entered)
+export const normalizeHouseNumber = (value: string) => joinHouseNumber(value).replace(/[ABEIKMHOPCTX]/g, character => ({ A: 'А', B: 'В', E: 'Е', I: 'І', K: 'К', M: 'М', H: 'Н', O: 'О', P: 'Р', C: 'С', T: 'Т', X: 'Х' } as Record<string, string>)[character])
+export const matchesHouseNumber = (actual: string | undefined, entered: string) => Boolean(actual && entered.trim()) && normalizeHouseNumber(actual ?? '') === normalizeHouseNumber(entered)
 const area = (name = '') => normalizePlace(name).replace(/\s*(область|обл\.?|район|р-н|територіальна громада|громада)$/u, '').trim()
 export function matchesStreet(actual: string | undefined, entered: string): boolean {
     const tokens = (text: string) => normalizePlace(text).replace(/(?:^|\s)(?:вул\.?|вулиця)(?=\s|$)/gu, ' ').replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean)

@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hereRequest, resolveSettlement, type Settlement } from './settlement-model'
+import { hereRequest, resolveSettlement, matchesHouseNumber, normalizeHouseNumber, splitHouseNumber, type Settlement } from './settlement-model'
+
+describe('house number suffixes', () => {
+    it('normalizes case, spaces, dashes and similar Latin letters', () => {
+        expect(splitHouseNumber('91-А')).toEqual({ number: '91', letter: 'А' })
+        expect(normalizeHouseNumber('91 A')).toBe('91А')
+        for (const value of ['91А', '91 а', '91-А', '91A']) expect(matchesHouseNumber('91а', value)).toBe(true)
+        expect(matchesHouseNumber('91В', '91B')).toBe(true)
+        expect(matchesHouseNumber('91І', '91I')).toBe(true)
+    })
+    it('does not match a different or missing suffix', () => {
+        expect(matchesHouseNumber('91', '91Б')).toBe(false)
+        expect(matchesHouseNumber('91А', '91Б')).toBe(false)
+        expect(matchesHouseNumber('91В', '91Є')).toBe(false)
+    })
+})
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 describe('selected settlement identity', () => {
