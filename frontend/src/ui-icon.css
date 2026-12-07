@@ -1,0 +1,4 @@
+.ui-icon { display: inline-block; width: 24px; height: 24px; flex: none; vertical-align: middle; }
+.listing-favorite .ui-icon { width: 24px; height: 24px; }
+.mobile-nav .ui-icon { display: block; }
+.market-account .ui-icon { width: 23px; height: 23px; }

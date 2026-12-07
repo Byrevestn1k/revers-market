@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import UiIcon from './UiIcon'
 
 export type FavoriteTargetType = 'product' | 'buy_request' | 'profile'
 
@@ -23,5 +24,5 @@ export default function FavoriteButton({ targetType, targetId, favorite, onFavor
         aria-label={favorite ? 'Прибрати з обраного' : 'Додати в обране'}
         aria-pressed={favorite}
         title={favorite ? 'Прибрати з обраного' : 'Додати в обране'}
-    ><span aria-hidden="true">{favorite ? '♥' : '♡'}</span></button>
+    ><UiIcon name="heart" filled={favorite} /></button>
 }

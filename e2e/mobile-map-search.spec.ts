@@ -355,6 +355,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`large matching grou
     await page.locator('.map-canvas .leaflet-control-zoom-in').click()
     await expect(page.locator('.map-group-guidance')).toHaveCount(1)
     const cards = page.locator('.map-result-list .map-listing-result'); await expect(cards).toHaveCount(15)
+    await expect(cards.first().getByRole('button', { name: 'Додати в обране' }).locator('svg.ui-icon')).toBeVisible()
     await expect(cards.first()).toContainText('Пасічник')
     await expect(cards.first().locator('.map-result-details > strong')).toHaveCSS('-webkit-line-clamp', '2')
     await expect(cards.first().locator('.map-result-owner')).not.toContainText('Продавець:')
