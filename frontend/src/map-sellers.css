@@ -340,3 +340,5 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-address-choice-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .map-address-choice-heading button { border: 0; background: transparent; color: #176338; font-size: 26px; cursor: pointer; }
 .map-address-choice p { overflow-wrap: anywhere; margin: 0; }
+.map-geo-help { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.map-geo-help p { flex-basis: 100%; margin: 0; color: #365b4c; font-size: 13px; }

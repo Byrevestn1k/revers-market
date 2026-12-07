@@ -43,6 +43,7 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
     const [busy, setBusy] = useState(false)
     const [addressBusy, setAddressBusy] = useState(false)
     const [message, setMessage] = useState('')
+    const [geoBlocked, setGeoBlocked] = useState(false)
     const [suggestion, setSuggestion] = useState<HomeCity | null>(null)
     const operation = useRef(0)
     const addressBusyChanged = useCallback((value: boolean) => {
@@ -114,13 +115,19 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
             setAddress({ address: item.address.label, city: item.address.city || '', coordinates })
         }).catch(() => { /* The chosen coordinates remain valid without an address. */ })
     }
-    const locate = () => {
+    const locate = async () => {
         const version = ++operation.current
         setSuggestion(null)
         if (!navigator.geolocation) { setBusy(false); setMessage('Геолокація недоступна. Оберіть адресу вручну.'); return }
         setBusy(true); setMessage('')
+        let permission: PermissionState | undefined
+        try { permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state } catch { /* Some browsers do not expose this permission. */ }
+        if (version !== operation.current) return
+        if (permission === 'denied') { setBusy(false); setGeoBlocked(true); setMessage('Доступ до геолокації заблоковано. Дозвольте його в налаштуваннях браузера або застосунку.'); return }
+        setGeoBlocked(false)
         navigator.geolocation.getCurrentPosition(async position => {
             const coordinates = { latitude: position.coords.latitude, longitude: position.coords.longitude }
+            if (!validCoordinates(coordinates)) { if (version === operation.current) { setBusy(false); setMessage('Телефон не зміг визначити коректні координати. Спробуйте ще раз або оберіть точку на мапі.') }; return }
             let item = null
             try { item = await geocode('', coordinates) } catch { /* GPS point remains usable. */ }
             let nextCity = cityRef.current
@@ -134,14 +141,23 @@ export function useSearchLocation(request: Request, userId?: string, initialCity
             if (nextCity) { setCity(nextCity); remember(nextCity) }
             setAddress({ address: item?.address?.label || 'Моє поточне місце', city: nextCity?.name || cityRef.current?.name || '', settlement: nextCity?.settlement, coordinates })
             setBusy(false); setMessage(item ? 'Будиночок встановлено за вашим поточним місцем.' : 'Точку визначено. Перевірте місто пошуку: адресу визначити не вдалося.')
-        }, () => { if (version === operation.current) { setBusy(false); setMessage('Не вдалося визначити місце. Оберіть адресу вручну.') } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 })
+        }, async error => { if (version === operation.current) {
+            let state: PermissionState | undefined
+            try { state = (await navigator.permissions?.query({ name: 'geolocation' }))?.state } catch { /* Use the geolocation error when unavailable. */ }
+            if (version !== operation.current) return
+            setBusy(false)
+            if (error.code === 1 && state === 'denied') { setGeoBlocked(true); setMessage('Доступ до геолокації заблоковано. Дозвольте його в налаштуваннях браузера або застосунку.') }
+            else if (error.code === 1) { setGeoBlocked(true); setMessage('Доступ до геолокації не надано. Перевірте дозвіл або спробуйте знову.') }
+            else { setGeoBlocked(false); setMessage(error.code === 3 ? 'Не вдалося визначити місце вчасно. Перевірте геолокацію на телефоні та спробуйте знову.' : 'Місцезнаходження недоступне. Перевірте геолокацію на телефоні або оберіть точку на мапі.') }
+        } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 })
     }
-    return { city, address, busy: busy || addressBusy, message, suggestion, chooseCity, cancelPendingLocation, changeAddress, choosePoint, locate, setAddressBusy: addressBusyChanged, dismissSuggestion: () => setSuggestion(null) }
+    return { city, address, busy: busy || addressBusy, message, geoBlocked, suggestion, chooseCity, cancelPendingLocation, changeAddress, choosePoint, locate, setAddressBusy: addressBusyChanged, dismissSuggestion: () => setSuggestion(null) }
 }
 
 export default function SearchLocationControls({ location, nearbyRadius, setNearbyRadius, onPickPoint, invalid = false, errorRef }: { location: ReturnType<typeof useSearchLocation>; nearbyRadius: number; setNearbyRadius: (value: number) => void; hideCity?: boolean; pickingPoint?: boolean; onPickPoint?: () => void; invalid?: boolean; errorRef?: RefObject<HTMLDivElement | null> }) {
     const { address, busy, message } = location
     const [open, setOpen] = useState(false)
+    const [geoHelp, setGeoHelp] = useState(false)
     const [manualRequest, setManualRequest] = useState(0)
     const label = validCoordinates(address.coordinates) ? address.address || address.city || 'Точка пошуку' : 'Точку пошуку не вибрано'
     useEffect(() => {
@@ -158,6 +174,7 @@ export default function SearchLocationControls({ location, nearbyRadius, setNear
         </div>
         <label className="map-search-radius map-nearby-radius"><span>Радіус: <b>{nearbyRadius} км</b></span><input type="range" min="1" max="20" step="1" value={nearbyRadius} onChange={event => setNearbyRadius(Number(event.target.value))} /></label>
         {message && <p className="map-search-hint" role="status">{message}</p>}
+        {location.geoBlocked && <div className="map-geo-help"><button type="button" className="outline-button compact" onClick={() => setGeoHelp(value => !value)}>Як увімкнути</button><button type="button" className="outline-button compact" disabled={busy} onClick={() => void location.locate()}>Спробувати знову</button>{geoHelp && <p>На Android відкрийте налаштування телефона → Застосунки → ДещоТреба або ваш браузер → Дозволи → Місцезнаходження і дозвольте доступ. Також увімкніть геолокацію телефона. Поверніться сюди та натисніть «Спробувати знову».</p>}</div>}
         {open && <div className="map-address-choice-backdrop" onMouseDown={() => setOpen(false)}><div role="dialog" aria-modal="true" aria-label="Змінити адресу пошуку" className="map-address-choice" onMouseDown={event => event.stopPropagation()}>
             <div className="map-address-choice-heading"><strong>Змінити адресу пошуку</strong><button type="button" aria-label="Закрити вибір адреси" onClick={() => setOpen(false)}>×</button></div>
             <p>{label}</p>
