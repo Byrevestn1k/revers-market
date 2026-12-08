@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-for (const width of [390, 1280]) test(`simple subscription radius map at ${width}px`, async ({ page }) => {
+for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`simple subscription radius map at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 850 });
   await page.addInitScript(() => localStorage.setItem('deshchotreba-onboarding-v1', 'done'));
   let saved: Record<string, unknown> | null = null;
@@ -26,6 +26,14 @@ for (const width of [390, 1280]) test(`simple subscription radius map at ${width
   await expect(page.getByText('Доступні способи передачі')).toHaveCount(0);
   await page.locator('.profile-point-picker').click({ position: { x: 100, y: 100 } });
   await expect(page.locator('.leaflet-interactive[stroke="#087f3e"]')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Точка на мапі', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Ввести адресу' }).click();
+  await expect(page.getByRole('button', { name: 'Ввести адресу' })).toHaveAttribute('aria-pressed', 'true');
+  const markerPosition = await page.locator('.profile-point-picker .profile-public-pin').evaluate(element => (element as HTMLElement).style.transform);
+  await page.locator('.profile-point-picker').click({ position: { x: 140, y: 140 } });
+  expect(await page.locator('.profile-point-picker .profile-public-pin').evaluate(element => (element as HTMLElement).style.transform)).toBe(markerPosition);
+  await page.getByRole('button', { name: 'Точка на мапі', exact: true }).click();
+  await expect(page.getByLabel('Радіус, км')).toHaveAttribute('type', 'range');
   await page.getByLabel('Радіус, км').fill('5');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Зберегти підписку' }).click();

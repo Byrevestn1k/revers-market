@@ -30,6 +30,7 @@
 .subscription-cities button { flex: none; min-width: 44px; min-height: 44px; }
 .subscription-suburbs { display: grid; gap: 16px; min-width: 0; }
 .subscription-suburbs input[type=range] { width: 100%; min-width: 0; accent-color: #008a35; min-height: 44px; }
+.subscription-radius input[type=range] { width: 100%; min-width: 0; accent-color: #087b3b; min-height: 44px; }
 .subscription-active input[type=checkbox] { flex-shrink: 0; }
 .demand-subscriptions .settlement-picker-results { left: 0; right: 0; width: auto; max-width: 100%; }
 @media (max-width: 760px) {
