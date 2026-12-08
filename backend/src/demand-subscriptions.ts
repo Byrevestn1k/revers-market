@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { AuthUser } from './auth.js';
 import { pool } from './db/client.js';
-import { getSettlement, listSettlementRegions, resolvePublicSettlement } from './settlements.js';
+import { getSettlement, listSettlementRegions, listSettlementsInRegion, resolvePublicSettlement } from './settlements.js';
 import { countryDialCodes } from './validation.js';
 import { REQUEST_UNITS } from './buy-request-validation.js';
 import { matchesDemandCriteria, RECEIPT_METHODS, type DemandCriteria, type MatchRequest } from './demand-matching.js';
@@ -28,7 +28,7 @@ export type DemandSubscription = DemandCriteria & {
 };
 
 const select = `SELECT s.id, json_build_object('id', c.id, 'name', c.name) AS category,
-    s.region, s.country_codes AS "countryCodes", s.regions, s.active, s.country_code AS "countryCode", s.settlement_codes AS "settlementCodes",
+    s.criteria_mode AS "criteriaMode", s.district_name AS "districtName", s.district_region AS "districtRegion", s.region, s.country_codes AS "countryCodes", s.regions, s.active, s.country_code AS "countryCode", s.settlement_codes AS "settlementCodes",
     CASE WHEN s.radius_km IS NOT NULL THEN json_build_object('latitude', s.center_latitude::float8, 'longitude', s.center_longitude::float8) ELSE NULL END AS center,
     s.radius_km::float8 AS "radiusKm", s.min_quantity::float8 AS "minQuantity", s.max_quantity::float8 AS "maxQuantity", s.unit,
     s.min_price::float8 AS "minPrice", s.max_price::float8 AS "maxPrice", s.currency, s.receipt_methods AS "receiptMethods", s.delivery_options AS "deliveryOptions",
@@ -37,12 +37,12 @@ const select = `SELECT s.id, json_build_object('id', c.id, 'name', c.name) AS ca
     FROM demand_subscriptions s JOIN categories c ON c.id = s.category_id`;
 
 const columns: Record<string, string> = {
-  categoryId: 'category_id', countryCodes: 'country_codes', regions: 'regions', region: 'region', active: 'active', countryCode: 'country_code', settlementCodes: 'settlement_codes',
+  categoryId: 'category_id', criteriaMode: 'criteria_mode', districtName: 'district_name', districtRegion: 'district_region', countryCodes: 'country_codes', regions: 'regions', region: 'region', active: 'active', countryCode: 'country_code', settlementCodes: 'settlement_codes',
   centerLatitude: 'center_latitude', centerLongitude: 'center_longitude', radiusKm: 'radius_km',
   minQuantity: 'min_quantity', maxQuantity: 'max_quantity', unit: 'unit', minPrice: 'min_price', maxPrice: 'max_price', currency: 'currency', receiptMethods: 'receipt_methods', deliveryOptions: 'delivery_options',
   cityOutsideKm: 'city_outside_km', settlementBoundaries: 'settlement_boundaries',
 };
-const defaults = { countryCode: null, region: null, countryCodes: [], regions: [], settlementCodes: [], center: null, radiusKm: null,
+const defaults = { criteriaMode: 'legacy', districtName: null, districtRegion: null, countryCode: null, region: null, countryCodes: [], regions: [], settlementCodes: [], center: null, radiusKm: null,
   cityOutsideKm: null, minQuantity: null, maxQuantity: null, unit: null, minPrice: null, maxPrice: null, currency: null, receiptMethods: [...RECEIPT_METHODS], deliveryOptions: null, active: true };
 const inputKeys = ['categoryId', ...Object.keys(defaults)];
 const dto = ({ settlementBoundaries: _boundaries, ...row }: DemandSubscription) => ({ ...row, settlements: row.settlementCodes.map(getSettlement).filter(Boolean) });
@@ -60,6 +60,9 @@ export const validateDemandSubscription = (input: Record<string, unknown>, parti
   const fields: string[] = [];
   if (Object.keys(input).some(key => !inputKeys.includes(key))) fields.push('subscription');
   if ((!partial || 'categoryId' in input) && (typeof input.categoryId !== 'string' || !uuidPattern.test(input.categoryId))) fields.push('categoryId');
+  if (input.districtName != null && (typeof input.districtName !== 'string' || typeof input.districtRegion !== 'string' || !regions.has(input.districtRegion) || !listSettlementsInRegion(input.districtRegion, 0, 100000).settlements.some(item => item.district === input.districtName))) fields.push('districtName');
+  if ((input.districtName == null) !== (input.districtRegion == null)) fields.push('districtName');
+  if ('criteriaMode' in input && !['simple', 'legacy'].includes(String(input.criteriaMode))) fields.push('criteriaMode');
   if ('region' in input && input.region !== null && (typeof input.region !== 'string' || !regions.has(input.region))) fields.push('region');
   if ('active' in input && typeof input.active !== 'boolean') fields.push('active');
   if (input.countryCode != null && (typeof input.countryCode !== 'string' || !Object.hasOwn(countryDialCodes, input.countryCode))) fields.push('countryCode');
@@ -87,7 +90,10 @@ export const validateDemandSubscription = (input: Record<string, unknown>, parti
     && (!option.place?.settlementCode || option.radiusKm > 0 && !option.place?.publicPoint))) fields.push('deliveryOptions');
   if (!partial && !fields.length) {
     const codes = (input.settlementCodes ?? []) as string[];
-    if (!input.countryCode && !(input.countryCodes as string[] | undefined)?.length && !input.region && !(input.regions as string[] | undefined)?.length && !codes.length) fields.push('geography');
+    if (!input.countryCode && !(input.countryCodes as string[] | undefined)?.length && !input.region && !(input.regions as string[] | undefined)?.length && !codes.length && !(input.criteriaMode === 'simple' && (input.center && input.radiusKm != null || input.districtName && input.districtRegion))) fields.push('geography');
+    if (input.criteriaMode === 'simple' && input.radiusKm != null && (input.countryCode || (input.countryCodes as string[] | undefined)?.length || input.region || (input.regions as string[] | undefined)?.length || codes.length || input.districtName)) fields.push('geography');
+    if (input.criteriaMode === 'simple' && input.districtName && (input.countryCode || (input.countryCodes as string[] | undefined)?.length || input.region || (input.regions as string[] | undefined)?.length || codes.length || input.radiusKm != null)) fields.push('geography');
+    if (input.criteriaMode === 'simple' && (input.deliveryOptions != null || input.cityOutsideKm != null || input.unit != null || input.currency != null || input.minQuantity != null || input.maxQuantity != null || input.minPrice != null || input.maxPrice != null)) fields.push('criteriaMode');
     if (input.cityOutsideKm != null && !codes.length) fields.push('cityOutsideKm');
     if ((input.center == null) !== (input.radiusKm == null)) fields.push('radiusKm');
     if (input.minQuantity != null && input.maxQuantity != null && Number(input.minQuantity) > Number(input.maxQuantity)) fields.push('quantityRange');
@@ -104,7 +110,7 @@ export const validateDemandSubscription = (input: Record<string, unknown>, parti
 const matchRequest = (row: any): MatchRequest => {
   const settlement = getSettlement(row.settlement_code) ?? (row.settlement_code == null ? resolvePublicSettlement(row.geoArea, row.country_code) : null);
   return {
-  countryCode: row.country_code ?? (settlement ? 'UA' : null), region: settlement?.region ?? null, settlementCode: settlement?.code ?? row.settlement_code,
+  countryCode: row.country_code ?? (settlement ? 'UA' : null), region: settlement?.region ?? null, district: settlement?.district ?? null, settlementCode: settlement?.code ?? row.settlement_code,
   exactLocation: row.exact_location,
   publicPoint: row.public_latitude == null || row.public_longitude == null ? null : { latitude: row.public_latitude, longitude: row.public_longitude },
   quantity: row.quantity, unit: row.unit, minPrice: row.min_price, maxPrice: row.max_price, currency: row.currency.trim(), receiptMethod: row.receipt_method, deliveryPreferred: row.delivery_preferred, deliveryOptions: row.delivery_options,
@@ -116,7 +122,7 @@ const verifiedMatchRequest = async (row: any): Promise<MatchRequest> => {
 };
 const verifiedCriteria = async (subscription: DemandSubscription): Promise<DemandCriteria> => ({
   ...subscription,
-  center: await verifiedSubscriptionCenter(subscription.center, subscription.settlementCodes, subscription.regions ?? [], subscription.countryCodes ?? []) ? subscription.center : null,
+  center: await verifiedSubscriptionCenter(subscription.center, subscription.settlementCodes, subscription.regions ?? [], subscription.countryCodes ?? [], subscription.criteriaMode === 'simple') ? subscription.center : null,
   deliveryOptions: await verifiedOptionsForMatching(subscription.deliveryOptions),
 });
 const matchingRequests = async (subscription: DemandSubscription, user: AuthUser, queryable: Queryable = pool) => {
@@ -170,6 +176,7 @@ export const saveDemandSubscription = async (user: AuthUser, input: Record<strin
     await client.query('BEGIN');
     const current = id === undefined ? null : (await client.query<DemandSubscription>(`${select} WHERE s.id = $1 AND s.user_id = $2 FOR UPDATE OF s`, [id, user.id])).rows[0];
     if (id !== undefined && !current) { await client.query('ROLLBACK'); return notFound(); }
+    if (current && input.criteriaMode !== undefined && input.criteriaMode !== current.criteriaMode) { await client.query('ROLLBACK'); return invalid(['criteriaMode']); }
     if (input.deliveryOptions !== undefined && !postalTermsDefined(input.deliveryOptions as DeliveryOption[], current?.deliveryOptions)) { await client.query('ROLLBACK'); return invalid(['deliveryOptions']); }
     const previous = current ? Object.fromEntries(Object.keys(defaults).map(key => [key, current[key as keyof DemandSubscription]])) : defaults;
     const selected = { ...previous, categoryId: current?.category.id, ...input } as Record<string, unknown>;
@@ -180,7 +187,7 @@ export const saveDemandSubscription = async (user: AuthUser, input: Record<strin
     if (errors.length) { await client.query('ROLLBACK'); return invalid(errors); }
     if ((id === undefined || input.categoryId !== undefined || input.active === true) && !(await client.query('SELECT 1 FROM categories WHERE id = $1 AND is_active', [merged.categoryId])).rowCount) { await client.query('ROLLBACK'); return invalid(['categoryId']); }
     const criteria = merged as unknown as DemandCriteria;
-    if (!await verifiedDeliveryOptions(criteria.deliveryOptions) || !await verifiedSubscriptionCenter(criteria.center, criteria.settlementCodes, criteria.regions ?? [], criteria.countryCodes ?? [])) {
+    if (!await verifiedDeliveryOptions(criteria.deliveryOptions) || !await verifiedSubscriptionCenter(criteria.center, criteria.settlementCodes, criteria.regions ?? [], criteria.countryCodes ?? [], criteria.criteriaMode === 'simple')) {
       await client.query('ROLLBACK');
       return invalid(criteria.center ? ['center', 'deliveryOptions'] : ['deliveryOptions']);
     }

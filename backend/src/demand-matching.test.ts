@@ -116,3 +116,23 @@ it('matches any selected country, region or city without intersecting territorie
   for (const request of [{ countryCode: 'PL', region: null, settlementCode: null }, { countryCode: 'DE', region: null, settlementCode: null }, { countryCode: 'UA', region: 'Рівненська область', settlementCode: 'rivne' }, { countryCode: 'UA', region: 'Київ', settlementCode: 'kyiv' }, { countryCode: 'UA', region: 'Волинська область', settlementCode: 'lutsk' }]) expect(matchesDemandCriteria(selected, { ...demand, ...request })).toBe(true);
   expect(matchesDemandCriteria(selected, { ...demand, countryCode: 'US', region: null, settlementCode: null })).toBe(false);
 });
+
+it('matches a simple radius across regional boundaries without delivery restrictions', () => {
+  const center = { latitude: 50.61, longitude: 26.21 };
+  const simple: DemandCriteria = { ...criteria, criteriaMode: 'simple', center, radiusKm: 5 };
+  const request: MatchRequest = { ...demand, verifiedPoint: true, region: 'Інша область', publicPoint: { latitude: 50.637, longitude: 26.21 }, deliveryOptions: [{ method: 'POSTAL_DELIVERY' }] };
+  expect(matchesDemandCriteria(simple, request, true)).toBe(true);
+  expect(matchesDemandCriteria(simple, { ...request, publicPoint: { latitude: 50.673, longitude: 26.21 } }, true)).toBe(false);
+  expect(matchesDemandCriteria(simple, { ...request, publicPoint: { latitude: 50.6549, longitude: 26.21 } }, true)).toBe(true);
+  expect(matchesDemandCriteria(simple, { ...request, publicPoint: { latitude: 50.6551, longitude: 26.21 } }, true)).toBe(false);
+  expect(matchesDemandCriteria(simple, { ...request, verifiedPoint: false }, true)).toBe(false);
+  expect(matchesDemandCriteria({ ...simple, criteriaMode: 'legacy' }, request, true)).toBe(false);
+});
+
+it('matches only the chosen district and region', () => {
+  const subscription: DemandCriteria = { ...criteria, criteriaMode: 'simple', districtName: 'Сарненський район', districtRegion: 'Рівненська область' };
+  const request = { ...demand, district: 'Сарненський район' };
+  expect(matchesDemandCriteria(subscription, request, true)).toBe(true);
+  expect(matchesDemandCriteria(subscription, { ...request, district: 'Дубенський район' }, true)).toBe(false);
+  expect(matchesDemandCriteria(subscription, { ...request, region: 'Інша область' }, true)).toBe(false);
+});

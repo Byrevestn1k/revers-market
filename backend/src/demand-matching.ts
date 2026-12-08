@@ -5,6 +5,8 @@ import { matchDelivery, type DeliveryOption } from './delivery-compatibility.js'
 export const RECEIPT_METHODS = ['SELF_PICKUP', 'SELLER_DELIVERY'] as const;
 export type ReceiptMethod = typeof RECEIPT_METHODS[number];
 export type DemandCriteria = {
+  criteriaMode?: 'legacy' | 'simple';
+  districtName?: string | null; districtRegion?: string | null;
   countryCode: string | null;
   region: string | null;
   countryCodes?: string[];
@@ -27,6 +29,7 @@ export type MatchRequest = {
   countryCode: string | null;
   region: string | null;
   settlementCode: string | null;
+  district?: string | null;
   publicPoint: MapPoint | null;
   verifiedPoint?: boolean;
   exactLocation?: boolean;
@@ -70,7 +73,9 @@ export function matchesDemandCriteria(criteria: DemandCriteria, request: MatchRe
     }));
   const countries = criteria.countryCodes ?? (criteria.countryCode ? [criteria.countryCode] : []);
   const regions = criteria.regions ?? (criteria.region ? [criteria.region] : []);
-  if (!(request.countryCode && countries.includes(request.countryCode))
+  if (!(criteria.criteriaMode === 'simple' && criteria.radiusKm !== null && countries.length === 0 && regions.length === 0 && criteria.settlementCodes.length === 0)
+    && !(criteria.criteriaMode === 'simple' && criteria.districtName && criteria.districtRegion && request.district === criteria.districtName && request.region === criteria.districtRegion)
+    && !(request.countryCode && countries.includes(request.countryCode))
     && !(request.region && regions.includes(request.region)) && !cityMatch) return false;
   if (criteria.radiusKm !== null) {
     if (!criteria.center || !request.publicPoint || !request.verifiedPoint) return false;
@@ -98,6 +103,7 @@ export function matchesDemandCriteria(criteria: DemandCriteria, request: MatchRe
     if (criteria.minPrice !== null && known(request.maxPrice) && compareConverted(request.maxPrice, criteria.minPrice, priceRatio) < 0) return false;
     if (criteria.maxPrice !== null && known(request.minPrice) && compareConverted(request.minPrice, criteria.maxPrice, priceRatio) > 0) return false;
   }
+  if (criteria.criteriaMode === 'simple') return true;
   if (criteria.deliveryOptions || request.deliveryOptions || requireExactDelivery) {
     const result = matchDelivery(
       { options: request.deliveryOptions ?? null, place: { settlementCode: request.settlementCode, region: request.region, publicPoint: request.publicPoint, verifiedPoint: request.verifiedPoint, ...(request.exactLocation ? { precision: 'exact' as const } : {}) } },

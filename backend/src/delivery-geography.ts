@@ -45,7 +45,7 @@ export async function verifiedInputPoint(input: { settlementCode?: unknown; labe
     || regions.has(input.label) && (await reverseAddress(point))?.region === input.label;
 }
 
-export async function verifiedSubscriptionCenter(center: MapPoint | null, settlementCodes: string[], selectedRegions: string[], countryCodes: string[]): Promise<boolean> {
+export async function verifiedSubscriptionCenter(center: MapPoint | null, settlementCodes: string[], selectedRegions: string[], countryCodes: string[], radiusOnly = false): Promise<boolean> {
   if (!center) return true;
   if (!validPoint(center)) return false;
   for (const code of settlementCodes) {
@@ -53,7 +53,7 @@ export async function verifiedSubscriptionCenter(center: MapPoint | null, settle
     if (result === 'polygon' || result === 'reverse') return true;
   }
   const address = await reverseAddress(center);
-  return Boolean(address && (selectedRegions.includes(address.region ?? '') || countryCodes.includes('UA')));
+  return Boolean(address && (radiusOnly && !settlementCodes.length && !selectedRegions.length && !countryCodes.length || selectedRegions.includes(address.region ?? '') || countryCodes.includes('UA')));
 }
 
 export async function verifiedDeliveryOptions(options: DeliveryOption[] | null | undefined): Promise<boolean> {

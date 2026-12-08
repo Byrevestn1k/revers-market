@@ -75,6 +75,44 @@ if (process.env.DATABASE_URL) {
     afterEach(() => vi.restoreAllMocks());
     afterAll(async () => { await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [userIds]); });
 
+    it('creates real simple-subscription notifications without delivery restrictions', async () => {
+      const geography = await import('./delivery-geography.js');
+      if (!process.env.QA_REAL_GEOCODER) vi.spyOn(geography, 'verifiedSubscriptionCenter').mockResolvedValue(true);
+      const area = await seller.post('/api/demand-subscriptions').send({ categoryId, criteriaMode: 'simple', regions: [rivne.region] });
+      expect(area.status, JSON.stringify(area.body)).toBe(201);
+      const radius = await other.post('/api/demand-subscriptions').send({ categoryId, criteriaMode: 'simple', center: { latitude: 50.61, longitude: 26.21 }, radiusKm: 5 });
+      expect(radius.status, JSON.stringify(radius.body)).toBe(201);
+      const near = await createRequest({ publicLocation: { latitude: 50.62, longitude: 26.21, settlementCode: rivne.code, confirmCity: true } });
+      await createRequest({ categoryId: otherCategoryId, publicLocation: { latitude: 50.62, longitude: 26.21, settlementCode: rivne.code, confirmCity: true } });
+      expect((await notifications()).notifications.filter((item: { buyRequestId: string }) => item.buyRequestId === near)).toHaveLength(1);
+      expect((await notifications(other)).notifications.filter((item: { buyRequestId: string }) => item.buyRequestId === near)).toHaveLength(1);
+      await notifyDemandSubscriptions(pool, near);
+      expect((await notifications(other)).notifications.filter((item: { buyRequestId: string }) => item.buyRequestId === near)).toHaveLength(1);
+    });
+
+    it('preserves legacy pickup and seller delivery with confirmed public request points', async () => {
+      vi.spyOn(boundaries, 'settlementAdministrativeBoundary').mockResolvedValue({ rings: [[{ latitude: 50.5, longitude: 26.1 }, { latitude: 50.5, longitude: 26.3 }, { latitude: 50.7, longitude: 26.3 }, { latitude: 50.7, longitude: 26.1 }, { latitude: 50.5, longitude: 26.1 }]], maxDistanceKm: 0, source: { provider: 'OSM', osmType: 'relation', osmId: 1, settlementCode: rivne.code } });
+      const place = { settlementCode: rivne.code, region: rivne.region, publicPoint: { latitude: 50.61, longitude: 26.21 }, precision: 'exact' };
+      await subscribe(seller, { receiptMethods: ['SELF_PICKUP'], deliveryOptions: [{ method: 'SELF_PICKUP', place }] });
+      await subscribe(other, { receiptMethods: ['SELLER_DELIVERY'], deliveryOptions: [{ method: 'SELLER_DELIVERY', radiusKm: 5, place }] });
+      const location = { latitude: 50.61, longitude: 26.21, settlementCode: rivne.code, confirmCity: true };
+      const delivered = await createRequest({ publicLocation: location, receiptMethod: 'SELLER_DELIVERY', delivery: undefined, deliveryOptions: [{ method: 'SELLER_DELIVERY' }] });
+      const pickup = await createRequest({ publicLocation: location, receiptMethod: 'SELF_PICKUP', delivery: undefined, deliveryOptions: [{ method: 'SELF_PICKUP', radiusKm: 5 }] });
+      expect((await notifications()).notifications.map((item: { buyRequestId: string }) => item.buyRequestId)).toEqual([pickup]);
+      expect((await notifications(other)).notifications.map((item: { buyRequestId: string }) => item.buyRequestId)).toEqual([delivered]);
+    });
+
+    it('creates district subscriptions without broadening to another district', async () => {
+      vi.spyOn(boundaries, 'settlementAdministrativeBoundary').mockResolvedValue(null);
+      const saved = await seller.post('/api/demand-subscriptions').send({ categoryId, criteriaMode: 'simple', districtName: rivne.district, districtRegion: rivne.region });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+      const near = await createRequest({ latitude: null, longitude: null, publicLocation: { latitude: 50.62, longitude: 26.25, settlementCode: rivne.code, confirmCity: true } });
+      const away = await createRequest({ latitude: null, longitude: null, geoArea: kyiv.name, settlementCode: kyiv.code, publicLocation: { latitude: 50.4501, longitude: 30.5234, settlementCode: kyiv.code, confirmCity: true } });
+      const ids = (await notifications()).notifications.map((item: { buyRequestId: string }) => item.buyRequestId);
+      expect(ids).toContain(near);
+      expect(ids).not.toContain(away);
+    });
+
     it('creates, lists, reads, edits, disables, enables and deletes only owned subscriptions', async () => {
       const subscription = await subscribe(seller, { region: rivne.region });
       expect(subscription).toMatchObject({ category: { id: categoryId }, region: rivne.region, active: true });

@@ -8,6 +8,7 @@ export const receiptLabels = {
 };
 export type ReceiptMethod = keyof typeof receiptLabels;
 export type SubscriptionCriteria = {
+  districtName?: string | null; districtRegion?: string | null;
   countryCode: string | null; region: string | null; countryCodes: string[]; regions: string[]; settlementCodes: string[]; settlements: Settlement[];
   center: { latitude: number; longitude: number } | null; radiusKm: number | null;
   cityOutsideKm: number | null;
@@ -16,23 +17,24 @@ export type SubscriptionCriteria = {
   deliveryOptions?: DeliveryOption[] | null;
 };
 export type CriteriaDraft = {
+  districtName: string | null; districtRegion: string | null;
   countryCodes: string[]; regions: string[]; settlements: Settlement[]; suburbsEnabled: boolean; cityOutsideKm: string;
   center: { latitude: number; longitude: number } | null; radiusEnabled: boolean; radiusKm: string;
   minQuantity: string; maxQuantity: string; unit: string;
   minPrice: string; maxPrice: string; currency: string; receiptMethods: ReceiptMethod[];
   deliveryOptions: DeliveryOption[];
 };
-export const emptyCriteria = (): CriteriaDraft => ({ countryCodes: [], regions: [], settlements: [], suburbsEnabled: false, cityOutsideKm: '10', center: null, radiusEnabled: false, radiusKm: '10',
+export const emptyCriteria = (): CriteriaDraft => ({ districtName: null, districtRegion: null, countryCodes: [], regions: [], settlements: [], suburbsEnabled: false, cityOutsideKm: '10', center: null, radiusEnabled: false, radiusKm: '10',
   minQuantity: '', maxQuantity: '', unit: '', minPrice: '', maxPrice: '', currency: '', receiptMethods: ['SELF_PICKUP', 'SELLER_DELIVERY'], deliveryOptions: [] });
 export const criteriaDraft = (item: Partial<SubscriptionCriteria>): CriteriaDraft => ({
-  ...emptyCriteria(), countryCodes: item.countryCodes ?? (item.countryCode ? [item.countryCode] : []), regions: item.regions ?? (item.region ? [item.region] : []), settlements: item.settlements ?? [],
+  ...emptyCriteria(), districtName: item.districtName ?? null, districtRegion: item.districtRegion ?? null, countryCodes: item.countryCodes ?? (item.countryCode ? [item.countryCode] : []), regions: item.regions ?? (item.region ? [item.region] : []), settlements: item.settlements ?? [],
   suburbsEnabled: item.cityOutsideKm != null, cityOutsideKm: String(Math.min(item.cityOutsideKm ?? 10, 20)),
   center: item.center ?? null, radiusEnabled: item.radiusKm != null, radiusKm: String(item.radiusKm ?? 10),
   minQuantity: item.minQuantity == null ? '' : String(item.minQuantity), maxQuantity: item.maxQuantity == null ? '' : String(item.maxQuantity), unit: item.unit ?? '',
   minPrice: item.minPrice == null ? '' : String(item.minPrice), maxPrice: item.maxPrice == null ? '' : String(item.maxPrice), currency: item.currency ?? '', receiptMethods: item.receiptMethods?.length ? item.receiptMethods : ['SELF_PICKUP', 'SELLER_DELIVERY'], deliveryOptions: item.deliveryOptions ?? [],
 });
 export const criteriaPayload = (draft: CriteriaDraft) => ({
-  countryCodes: draft.countryCodes, regions: draft.countryCodes.includes('UA') ? [] : draft.regions,
+  districtName: draft.districtName, districtRegion: draft.districtRegion, countryCodes: draft.countryCodes, regions: draft.countryCodes.includes('UA') ? [] : draft.regions,
   settlementCodes: draft.countryCodes.includes('UA') ? [] : draft.settlements.filter(city => draft.suburbsEnabled || !draft.regions.includes(city.region)).map(item => item.code),
   center: draft.radiusEnabled ? draft.center : null, radiusKm: draft.radiusEnabled ? Number(draft.radiusKm) : null,
   cityOutsideKm: !draft.countryCodes.includes('UA') && draft.suburbsEnabled && draft.settlements.length ? Number(draft.cityOutsideKm) : null,
