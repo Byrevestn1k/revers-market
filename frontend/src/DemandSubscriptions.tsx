@@ -11,11 +11,12 @@ import { deliveryOptionsLabel, type DeliveryPlace } from './DeliveryOptionsField
 
 type Subscription = Partial<SubscriptionCriteria> & { criteriaMode?: 'legacy' | 'simple'; id: string; matchCount?: number; category: { id: string; name: string }; region: string | null; active: boolean };
 type Http = (path: string, options?: RequestInit) => Promise<unknown>;
-type Props = { categories: Category[]; http: Http; notify: (message: string) => void };
+type Props = { categories: Category[]; http: Http; notify: (message: string) => void; kind?: 'request' | 'product' };
 type Draft = CriteriaDraft & { criteriaMode: 'legacy' | 'simple'; id?: string; categoryId: string; active: boolean };
 const emptyDraft = (): Draft => ({ ...emptyCriteria(), criteriaMode: 'simple', categoryId: '', active: true });
 
-export default function DemandSubscriptions({ categories, http, notify }: Props) {
+export default function DemandSubscriptions({ categories, http, notify, kind = 'request' }: Props) {
+  const endpoint = kind === 'product' ? '/api/product-subscriptions' : '/api/demand-subscriptions';
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -30,7 +31,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
     setLoading(true);
     setLoadError('');
     try {
-      const list = await http('/api/demand-subscriptions');
+      const list = await http(endpoint);
       setSubscriptions((list as { subscriptions: Subscription[] }).subscriptions);
     } catch (caught) { setLoadError((caught as Error).message); }
     finally { setLoading(false); }
@@ -65,7 +66,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
     if ((draft.minQuantity !== '' || draft.maxQuantity !== '' || draft.minPrice !== '' || draft.maxPrice !== '') && !draft.unit) { setError('Оберіть одиницю кількості та ціни.'); return; }
     if ((draft.minPrice !== '' || draft.maxPrice !== '') && !draft.currency) { setError('Оберіть валюту ціни.'); return; }
     void mutate(async () => {
-      const result = await http(draft.id ? `/api/demand-subscriptions/${draft.id}` : '/api/demand-subscriptions', {
+      const result = await http(draft.id ? `${endpoint}/${draft.id}` : endpoint, {
         method: draft.id ? 'PATCH' : 'POST',
         body: JSON.stringify({ categoryId: draft.categoryId, ...criteriaPayload(draft), criteriaMode: draft.criteriaMode, ...(draft.criteriaMode === 'simple' || !draft.deliveryOptions.length ? { deliveryOptions: null } : {}), active: draft.active }),
       }) as { subscription: Subscription };
@@ -76,23 +77,23 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
     });
   };
   const toggle = (item: Subscription) => void mutate(async () => {
-    const result = await http(`/api/demand-subscriptions/${item.id}`, { method: 'PATCH', body: JSON.stringify({ active: !item.active }) }) as { subscription: Subscription };
+    const result = await http(`${endpoint}/${item.id}`, { method: 'PATCH', body: JSON.stringify({ active: !item.active }) }) as { subscription: Subscription };
     setSubscriptions(current => current.map(row => row.id === item.id ? result.subscription : row));
     notify(item.active ? 'Підписку вимкнено' : 'Підписку увімкнено');
   });
   const remove = () => void mutate(async () => {
     if (!deleting) return;
-    await http(`/api/demand-subscriptions/${deleting.id}`, { method: 'DELETE' });
+    await http(`${endpoint}/${deleting.id}`, { method: 'DELETE' });
     setSubscriptions(current => current.filter(item => item.id !== deleting.id));
     setDeleting(null);
     notify('Підписку видалено');
   });
 
   return <section className="content demand-subscriptions">
-    <div className="view-header"><div><span className="eyebrow">Налаштування · Продаю</span><h1>Підписки на запити</h1></div>
+    <div className="view-header"><div><span className="eyebrow">Налаштування · {kind === 'product' ? 'Купую' : 'Продаю'}</span><h1>Підписки на {kind === 'product' ? 'товари' : 'запити'}</h1></div>
       <button className="primary-button" disabled={loading || Boolean(loadError) || busy || Boolean(draft)} onClick={() => { setError(''); setDraft(emptyDraft()); }}>Додати підписку</button>
     </div>
-    <p className="subscription-intro">Отримуйте сповіщення про нові запити покупців у вибраній категорії та її підкатегоріях.</p>
+    <p className="subscription-intro">{kind === 'product' ? 'Ця підписка для покупців: отримуйте сповіщення про нові товари у вибраній категорії та на вибраній території. Так ви швидше знайдете те, що шукаєте.' : 'Ця підписка для продавців: ви отримуватимете сповіщення, коли покупці створять нові запити у вибраній категорії та на вибраній території. Так ви зможете запропонувати їм свої товари.'}</p>
     {loading ? <p role="status">Завантажуємо підписки…</p> : loadError ? <div className="empty-state" role="alert"><h2>Не вдалося завантажити підписки</h2><p>{loadError}</p><button className="outline-button" onClick={() => void load()}>Повторити</button></div> : <>
       {error && !deleting && <p className="form-error" role="alert">{error}</p>}
       {draft && <form className="subscription-form" onSubmit={save} aria-label={draft.id ? 'Редагування підписки' : 'Нова підписка'}>
@@ -105,7 +106,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
           <div className="subscription-actions"><button className="primary-button" disabled={!categories.length}>{busy ? 'Збереження…' : 'Зберегти підписку'}</button><button type="button" className="outline-button" onClick={() => { setDraft(null); setError(''); }}>Скасувати</button></div>
         </fieldset>
       </form>}
-      {!subscriptions.length ? <div className="empty-state"><h2>У вас ще немає підписок</h2><p>Оберіть категорію та країну, область або місто, щоб дізнаватися про нові запити.</p></div> : <div className="subscription-list">{subscriptions.map(item => <article key={item.id} className="subscription-card" aria-label={`Підписка: ${item.category.name}`}>
+      {!subscriptions.length ? <div className="empty-state"><h2>У вас ще немає підписок</h2><p>Оберіть категорію та країну, область або місто, щоб дізнаватися про нові {kind === 'product' ? 'товари' : 'запити'}.</p></div> : <div className="subscription-list">{subscriptions.map(item => <article key={item.id} className="subscription-card" aria-label={`Підписка: ${item.category.name}`}>
         <div className="subscription-summary"><h2>{categoryLabel(categories, item.category.id) || item.category.name}</h2><p>Територія: {item.districtName ? `${item.districtName}, ${item.districtRegion}` : [...(item.countryCodes ?? (item.countryCode ? [item.countryCode] : [])).map(countryName), ...(item.regions ?? (item.region ? [item.region] : []))].join(', ') || (item.radiusKm != null ? 'Поруч із точкою' : 'Вибрані міста')}</p>
           {!!item.settlements?.length && <p>Міста: {item.settlements.map(city => `${city.name} (${city.region})`).join(', ')}</p>}
           {item.radiusKm != null && <p>Радіус: {item.radiusKm} км від вибраної точки</p>}
@@ -116,7 +117,7 @@ export default function DemandSubscriptions({ categories, http, notify }: Props)
           {item.currency && item.minPrice == null && item.maxPrice == null && <p>Валюта: {currencyLabel(item.currency)}</p>}
           {item.criteriaMode !== 'simple' && <p>{item.deliveryOptions?.length ? deliveryOptionsLabel(item.deliveryOptions) : 'Уточніть способи передачі для точних сповіщень'}</p>}
           <span className={`subscription-status ${item.active ? 'is-active' : ''}`}>Статус: {item.active ? 'Активна' : 'Вимкнена'}</span></div>
-        <div className="subscription-actions"><a className="outline-button" href={`/discover?demandSubscription=${encodeURIComponent(item.id)}`}>Збігів: {item.matchCount ?? 0}</a><button className="outline-button" disabled={busy || Boolean(draft)} onClick={() => { setError(''); setDraft({ ...criteriaDraft(item), criteriaMode: item.criteriaMode ?? 'legacy', id: item.id, categoryId: item.category.id, active: item.active }); }}>Редагувати</button><button className="outline-button" disabled={busy || Boolean(draft)} onClick={() => toggle(item)}>{item.active ? 'Вимкнути' : 'Увімкнути'}</button><button className="text-button" disabled={busy || Boolean(draft)} onClick={() => { setError(''); setDeleting(item); }}>Видалити</button></div>
+        <div className="subscription-actions"><a className="outline-button" href={`/discover?${kind === 'product' ? 'productSubscription' : 'demandSubscription'}=${encodeURIComponent(item.id)}`}>Збігів: {item.matchCount ?? 0}</a><button className="outline-button" disabled={busy || Boolean(draft)} onClick={() => { setError(''); setDraft({ ...criteriaDraft(item), criteriaMode: item.criteriaMode ?? 'legacy', id: item.id, categoryId: item.category.id, active: item.active }); }}>Редагувати</button><button className="outline-button" disabled={busy || Boolean(draft)} onClick={() => toggle(item)}>{item.active ? 'Вимкнути' : 'Увімкнути'}</button><button className="text-button" disabled={busy || Boolean(draft)} onClick={() => { setError(''); setDeleting(item); }}>Видалити</button></div>
       </article>)}</div>}
     </>}
     {deleting && <ConfirmationDialog title="Видалити підписку?" confirmLabel="Видалити" destructive busy={busy} onClose={() => { setDeleting(null); setError(''); }} onConfirm={remove}><p>{deleting.category.name} · {[...(deleting.countryCodes ?? (deleting.countryCode ? [deleting.countryCode] : [])).map(countryName), ...(deleting.regions ?? (deleting.region ? [deleting.region] : [])), ...(deleting.settlements ?? []).map(city => city.name)].join(', ')}</p><p>Нові сповіщення за цією підпискою більше не надходитимуть.</p>{error && <p className="form-error" role="alert">{error}</p>}</ConfirmationDialog>}

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { notifyProductSubscriptions } from './product-subscriptions.js'
 import { exchangeRates } from './exchange-rates.js'
 import { getSettlement, settlementCodesInRegion } from './settlements.js'
 import type { PoolClient } from 'pg'
@@ -163,6 +164,7 @@ export const createProduct = async (user: AuthUser, input: Record<string, unknow
         await writePhotos(client, result.rows[0].id, product.photos, storedPhotos)
         if (assessment.level === 'warn') await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_warning', 'product', result.rows[0].id, JSON.stringify({ suggestions: assessment.suggestions })])
         if (duplicates?.notice) await client.query('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) VALUES ($1,$2,$3,$4,$5)', [user.id, 'listing.category_duplicate', 'product', result.rows[0].id, JSON.stringify(duplicates.notice)])
+        if ((product.status ?? 'draft') === 'active') await notifyProductSubscriptions(client, result.rows[0].id)
         const created = await getProductRow(client, result.rows[0].id, user.id)
         await client.query('COMMIT')
         return { status: 201, body: { product: toProductDto(created!, true), ...(assessment.level === 'warn' ? { categoryWarning: assessment } : {}), ...(duplicates?.notice ? { duplicate: duplicates.notice } : {}) } }
@@ -347,6 +349,7 @@ export const updateProduct = async (user: AuthUser, id: string, input: Record<st
             await client.query('DELETE FROM product_photos WHERE product_id = $1', [id])
             for (const [index, photo] of rows.entries()) await client.query('INSERT INTO product_photos (product_id, storage_key, url, alt, sort_order) VALUES ($1, $2, $3, $4, $5)', [id, photo.storageKey, photo.url, photo.alt, index])
         }
+        if (previousProduct.status !== 'active' && input.status === 'active') await notifyProductSubscriptions(client, id)
         const updated = await getProductRow(client, id, user.id)
         await client.query('COMMIT')
         return updated ? { status: 200, body: { product: toProductDto(updated, true), ...(categoryWarning ? { categoryWarning } : {}), ...(duplicates?.notice ? { duplicate: duplicates.notice } : {}) } } : { status: 404, body: { error: 'PRODUCT_NOT_FOUND' } }

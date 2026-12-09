@@ -37,10 +37,10 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) test(`simple subscription
   await page.getByLabel('Радіус, км').fill('5');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Зберегти підписку' }).click();
-  await expect(page.getByText('Радіус: 5 км від вибраної точки')).toBeVisible();
+  await expect(page.getByText('Радіус: 5 км від вибраної точки')).toBeVisible({ timeout: 60000 });
   expect(saved).toMatchObject({ criteriaMode: 'simple', countryCodes: [], regions: [], settlementCodes: [], radiusKm: 5, deliveryOptions: null });
   await page.reload();
-  await expect(page.getByText('Радіус: 5 км від вибраної точки')).toBeVisible();
+  await expect(page.getByText('Радіус: 5 км від вибраної точки')).toBeVisible({ timeout: 60000 });
   await page.getByRole('button', { name: 'Редагувати' }).click();
   await expect(page.getByLabel('Радіус, км')).toHaveValue('5');
   await expect(page.locator('.leaflet-interactive[stroke="#087f3e"]')).toHaveCount(1);

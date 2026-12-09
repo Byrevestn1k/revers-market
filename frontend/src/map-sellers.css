@@ -343,3 +343,7 @@ button.map-nearby-action { background: #116f65; border-color: #116f65; box-shado
 .map-address-choice p { overflow-wrap: anywhere; margin: 0; }
 .map-geo-help { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .map-geo-help p { flex-basis: 100%; margin: 0; color: #365b4c; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .map-view .map-subscription-layout:not(.map-layout-expanded) { grid-template-rows: clamp(240px, 38dvh, 360px) auto; }
+}

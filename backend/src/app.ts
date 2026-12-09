@@ -1,3 +1,4 @@
+import { listProductSubscriptions, getProductSubscription, saveProductSubscription, deleteProductSubscription, productSubscriptionMatches } from './product-subscriptions.js'
 import { adminRouter } from './admin/router.js'
 import { exchangeRates } from './exchange-rates.js'
 import cors from 'cors'
@@ -535,6 +536,13 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     app.get('/api/conversations', requireAuth, withResult((request) => listConversations(request.authUser!)))
 
     app.get('/api/notifications', requireAuth, withResult((request) => listNotifications(request.authUser!, request.query)))
+
+    app.get('/api/product-subscriptions', requireAuth, withResult(request => listProductSubscriptions(request.authUser!)))
+    app.post('/api/product-subscriptions', requireAuth, withResult(request => saveProductSubscription(request.authUser!, request.body ?? {})))
+    app.get('/api/product-subscriptions/:id/matches', requireAuth, withResult(request => productSubscriptionMatches(request.authUser!, String(request.params.id))))
+    app.get('/api/product-subscriptions/:id', requireAuth, withResult(request => getProductSubscription(request.authUser!, String(request.params.id))))
+    app.patch('/api/product-subscriptions/:id', requireAuth, withResult(request => saveProductSubscription(request.authUser!, request.body ?? {}, String(request.params.id))))
+    app.delete('/api/product-subscriptions/:id', requireAuth, withResult(request => deleteProductSubscription(request.authUser!, String(request.params.id))))
 
     app.get('/api/demand-subscriptions', requireAuth, withResult((request) => listDemandSubscriptions(request.authUser!)))
     app.post('/api/demand-subscriptions', requireAuth, withResult((request) => saveDemandSubscription(request.authUser!, request.body ?? {})))
