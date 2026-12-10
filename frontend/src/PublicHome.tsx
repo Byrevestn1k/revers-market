@@ -11,6 +11,7 @@ import type { MapResults } from './map-sellers'
 import { categoryChildren, categoryTrail } from './categories'
 import type { Category } from './categories'
 import './public-home.css'
+import { SiteFooter } from './LegalPages'
 
 export type { HomeCity } from './search-location-model'
 
@@ -120,7 +121,7 @@ export default function PublicHome({ categories, request, user, onAccount, onCre
                 {pages > 1 && <nav className="pagination" aria-label="Сторінки пошуку"><button disabled={activePage === 1 || results.loading} onClick={() => setPage(activePage - 1)}>←</button><span>{activePage} / {pages}</span><button disabled={activePage === pages || results.loading} onClick={() => setPage(activePage + 1)}>→</button></nav>}
             </section>
         </main>
-        <footer className="market-footer">ДещоТреба · Поруч і для тебе</footer>
+        <SiteFooter />
         {mobileNavigation}
     </div>
 }

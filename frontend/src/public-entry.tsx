@@ -4,4 +4,5 @@ import './brand.css';
 import './App.css';
 import './external-auth.css';
 import { HelpCenter } from './help-center';
-export default function PublicEntry() { return <HelpCenter><App /></HelpCenter>; }
+import { LegalBoundary, LegalHelpEntry } from './LegalPages';
+export default function PublicEntry() { return <LegalBoundary><HelpCenter><LegalHelpEntry /><App /></HelpCenter></LegalBoundary>; }

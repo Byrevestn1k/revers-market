@@ -229,3 +229,9 @@ Step 21: READY FOR INDEPENDENT REVIEW; виправлення Seller Offer пе�
 ## Step 32 — UX refinement
 
 У гілці `codex/step-32-ux-refinement` вдосконалено навчання і вибір дії для нового товару. Деталі, результати перевірок і питання щодо статусів: [STEP_32_UX_REFINEMENT.md](STEP_32_UX_REFINEMENT.md). Очікується незалежний огляд Sol.
+# Footer, content management and feedback — work in progress
+
+- The legal draft texts, legal page component and styling were selectively brought from `origin/codex/legal-footer-compliance`; unrelated map, geolocation, privacy and authentication changes were not carried over.
+- The public home uses the draft footer, and `/legal` and `/legal/:document` have server-side SPA entry routes. Draft legal pages remain marked `noindex, nofollow` and are not approved legal documents.
+- This is an incomplete checkpoint, not ready for owner testing: CMS, footer administration, legal publication and acceptance history, feedback, protected attachments, administration, notifications, the full requested navigation and acceptance checks remain to be implemented.
+- Operator details, legal content and publication require the owner's later confirmation. No database migration is included in this checkpoint.
