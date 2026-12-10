@@ -80,6 +80,7 @@ function InformationAcceptance({ revisionId }: { revisionId: string }) {
 
 function LegalPage({ path }: { path: string }) {
   const document = legalDocumentForPath(path)
+  const unpublishedLegal = !!document && ['terms', 'privacy', 'cookies', 'listing-rules', 'prohibited', 'safety'].includes(document.slug)
   const [published, setPublished] = useState<PublishedInformationPage | null>(null)
   const [archived, setArchived] = useState(false)
   useEffect(() => {
@@ -106,9 +107,9 @@ function LegalPage({ path }: { path: string }) {
     <header className="legal-header"><a href="/"><img src="/brand/logo-full.png" alt="ДещоТреба — на головну" /></a><a href="/">До оголошень →</a></header>
     <main className="legal-main" id="legal-main">
       <nav className="legal-breadcrumbs" aria-label="Навігаційний шлях"><a href="/">Головна</a><span aria-hidden="true">/</span><span>Правова інформація</span></nav>
-      {!archived && !published && document?.slug !== 'updates' && <aside className="legal-draft" aria-label="Статус документів"><strong>Проєкт для перевірки · не остаточні умови</strong><p>Оператор, контакти та постачальники послуг ще не визначені. Документи не погоджені юристом і не готові для публічного запуску. Ця сторінка не збирає прийняття умов або згоду.</p></aside>}
+      {!archived && !published && unpublishedLegal && <aside className="legal-draft" aria-label="Статус документів"><strong>Документ ще не опубліковано</strong><p>Остаточний текст має бути погоджений власником.</p></aside>}
       <div className="legal-layout"><nav className="legal-menu" aria-label="Юридичні документи">{legalDocuments.map(item => <a key={item.slug} href={`/legal/${item.slug}`} aria-current={document?.slug === item.slug ? 'page' : undefined}>{item.title}</a>)}</nav>
-        <article className="legal-article">{published ? <p className="legal-version">Редакція {published.number} · опубліковано {new Date(published.publishedAt).toLocaleDateString('uk-UA')} · діє з {new Date(published.effectiveAt).toLocaleDateString('uk-UA')}</p> : !archived && document?.slug !== 'updates' && <p className="legal-version">Проєкт від {legalDate} · {legalVersion}</p>}
+        <article className="legal-article">{published ? <p className="legal-version">Редакція {published.number} · опубліковано {new Date(published.publishedAt).toLocaleDateString('uk-UA')} · діє з {new Date(published.effectiveAt).toLocaleDateString('uk-UA')}</p> : !archived && !unpublishedLegal && document?.slug !== 'updates' && <p className="legal-version">Проєкт від {legalDate} · {legalVersion}</p>}
           <h1>{archived ? 'Сторінка недоступна' : published?.title ?? document?.title ?? 'Сторінку не знайдено'}</h1>
           {archived ? <p>Цю сторінку архівовано.</p> : published ? <><InformationContent blocks={published.content} />{published.legal && published.requireAcceptance && <InformationAcceptance revisionId={published.id} />}</> : !document ? <p>Оберіть документ у меню.</p> : <><p className="legal-summary">{document.summary}</p>
             <nav className="legal-toc" aria-label="Зміст документа">{document.sections.map(section => <a href={`#${section.id}`} key={section.id}>{section.title}</a>)}</nav>

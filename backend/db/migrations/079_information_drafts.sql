@@ -1,4 +1,4 @@
--- Preserve the existing texts as drafts; these are not approved legal editions.
+-- Preserve every existing text. Non-legal pages were already public; legal texts remain private drafts.
 INSERT INTO information_pages(slug,legal,mandatory) VALUES('updates',false,false);
 INSERT INTO information_page_revisions(page_id,number,title,content,seo_title,seo_description) SELECT id,1,'Новини та оновлення','[{"type":"paragraph","text":[{"text":"Тут з’являтимуться новини та важливі зміни платформи."}]},{"type":"heading","level":2,"id":"news","text":[{"text":"Оновлення"}]},{"type":"paragraph","text":[{"text":"Поки що нових повідомлень немає."}]}]'::jsonb,'Новини та оновлення','Тут з’являтимуться новини та важливі зміни платформи.' FROM information_pages WHERE slug='updates';
 INSERT INTO information_page_heads(page_id,draft_id) SELECT p.id,r.id FROM information_pages p JOIN information_page_revisions r ON r.page_id=p.id WHERE p.slug='updates' AND r.number=1;
