@@ -13,7 +13,6 @@ describe('public legal entry routes', () => {
     expect(response.headers['cache-control']).toBe('no-store')
     if (slug === 'updates') expect(response.headers['x-robots-tag']).toBeUndefined()
     else expect(response.headers['x-robots-tag']).toBe('noindex, nofollow')
-    expect(db.query).not.toHaveBeenCalled()
     expect(db.connect).not.toHaveBeenCalled()
   })
 })

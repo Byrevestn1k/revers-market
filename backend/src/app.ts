@@ -1,5 +1,6 @@
 import { listProductSubscriptions, getProductSubscription, saveProductSubscription, deleteProductSubscription, productSubscriptionMatches } from './product-subscriptions.js'
 import { adminRouter } from './admin/router.js'
+import { informationPublicRouter } from './information-public.js'
 import { exchangeRates } from './exchange-rates.js'
 import cors from 'cors'
 import express from 'express'
@@ -252,17 +253,34 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     if (existsSync(builtRoot)) app.use(express.static(builtRoot))
     // The Web Push destinations are SPA routes. Public share routes above keep
     // their own server-rendered OG metadata and authorization handling.
-    app.get(['/admin', '/admin/*', '/messages/:id', '/my/requests', '/notifications', '/legal', '/legal/:document'], (_request, response, next) => {
+    app.get(['/admin', '/admin/*', '/messages/:id', '/my/requests', '/notifications', '/legal', '/legal/:document'], async (_request, response, next) => {
         try {
-            if ((_request.path === '/legal' || _request.path.startsWith('/legal/')) && !/^\/legal\/updates\/?$/.test(_request.path)) response.set('X-Robots-Tag', 'noindex, nofollow')
+            let seo: { title: string; description: string } | null = null
+            const legalPath = /^\/legal(?:\/|$)/.test(_request.path)
+            const slug = String(_request.params.document ?? '')
+            if (legalPath && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
+                try {
+                    const result = await pool.query(`SELECT coalesce(nullif(r.seo_title,''),r.title) AS title,r.seo_description AS description
+                      FROM information_pages p JOIN LATERAL (SELECT title,seo_title,seo_description FROM information_page_revisions WHERE page_id=p.id AND published_at IS NOT NULL AND effective_at<=now() ORDER BY effective_at DESC,number DESC LIMIT 1) r ON true
+                      WHERE p.slug=$1 AND p.archived_at IS NULL`, [slug])
+                    seo = result.rows[0] ?? null
+                } catch { /* Existing draft pages stay available before the CMS migration. */ }
+            }
+            if (legalPath && !seo && slug !== 'updates') response.set('X-Robots-Tag', 'noindex, nofollow')
             const isBuilt = import.meta.url.includes('/dist/') && existsSync(join(builtRoot, 'index.html'))
             const index = isBuilt ? join(builtRoot, 'index.html') : join(frontendRoot, 'index.html')
             let html = readFileSync(index, 'utf8')
+            if (seo) {
+                const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!))
+                html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escape(seo.title)} — ДещоТреба</title>`)
+                html = html.replace(/<meta name="description" content="[^"]*"\s*\/>/, () => `<meta name="description" content="${escape(seo.description)}" />`)
+            }
             if (!isBuilt) html = html.replace('<head>', `<head><script type="module">import RefreshRuntime from '/@react-refresh'; RefreshRuntime.injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;</script><script type="module" src="/@vite/client"></script>`)
             response.set('Cache-Control', 'no-store').type('html').send(html)
         } catch (error) { next(error) }
     })
     app.use('/api/admin', adminRouter())
+    app.use('/api/information', informationPublicRouter())
     app.use('/api/auth/external', externalAuthRouter(options.providerExchange))
     app.get(['/api/products', '/api/buy-requests', '/api/map/markers'], createSearchRateLimiter())
 

@@ -3,6 +3,7 @@ import { PwaInvitation } from './pwa-install'
 import { guideForPath, helpArticles } from './help-content'
 import './help-center.css'
 import { confirmListingNavigation, useUnsavedListingGuard } from './unsaved-listing'
+import LegalAcceptanceGate from './LegalAcceptanceGate'
 
 const storageKey = 'deshchotreba-onboarding-v1'
 export const HelpAuthContext = createContext<(ready: boolean, signedIn: boolean) => void>(() => undefined)
@@ -161,6 +162,7 @@ export function HelpCenter({ children }: { children: ReactNode }) {
         else setTargetMissing(true)
     }
     return <HelpAuthContext.Provider value={updateAuth}>
+        <LegalAcceptanceGate signedIn={auth.ready && auth.signedIn} />
         <PwaInvitation suppressed={onboarding || open} />
         {children}
         {onboarding && <div className="help-welcome-backdrop"><section className="help-welcome" role="dialog" aria-modal="true" aria-labelledby="help-welcome-title">

@@ -12,7 +12,7 @@ const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.pla
 const dismissed = () => { try { return localStorage.getItem('pwa-install-dismissed') === '1' } catch { return false } }
 const remember = () => { try { localStorage.setItem('pwa-install-dismissed', '1') } catch { /* storage may be blocked */ } }
 
-export function PwaInstallMenu() {
+export function PwaInstallMenu({ label = 'Встановити застосунок', showArrow = true }: { label?: string; showArrow?: boolean } = {}) {
     const [isInstalled, setInstalled] = useState(installed)
     useEffect(() => {
         const update = () => setInstalled(installed())
@@ -23,7 +23,7 @@ export function PwaInstallMenu() {
         return () => { window.removeEventListener('appinstalled', finish); media.removeEventListener('change', update) }
     }, [])
     if (isInstalled) return <span className="pwa-installed-label">Застосунок уже встановлено</span>
-    return <button type="button" onClick={() => window.dispatchEvent(new Event('pwa:open-install'))}>Встановити застосунок <span>›</span></button>
+    return <button type="button" onClick={() => window.dispatchEvent(new Event('pwa:open-install'))}>{label}{showArrow && <> <span>›</span></>}</button>
 }
 
 export function PwaInvitation({ suppressed = false, autoOffer = true }: { suppressed?: boolean; autoOffer?: boolean }) {

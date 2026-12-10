@@ -2,9 +2,18 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { legalDate, legalDocumentForPath, legalDocuments, legalVersion } from './legal-content'
 import { CITY_KEY } from './search-location-model'
 import { PwaInstallMenu, PwaInvitation } from './pwa-install'
+import { InformationContent, type PublishedInformationPage } from './information-render'
 import './legal.css'
 
+type FooterSettings = { slogan: string; infoText: string; groups: { title: string; items: { kind: 'page' | 'help' | 'install' | 'how'; label: string; slug?: string; visible: boolean }[] }[] }
 export function SiteFooter({ standalone = false }: { standalone?: boolean }) {
+  const [settings, setSettings] = useState<FooterSettings | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/information/footer', { cache: 'no-store', signal: controller.signal }).then(response => response.ok ? response.json() : null).then(data => { if (data?.footer) setSettings(data.footer) }).catch(() => undefined)
+    return () => controller.abort()
+  }, [])
+  if (settings) return <footer className="site-footer" aria-label="Інформація про сервіс"><div className="site-footer-columns">{settings.groups.map((group, index) => <nav key={index} aria-label={group.title}><h2>{group.title}</h2>{group.items.filter(item => item.visible).map((item, i) => item.kind === 'page' ? <a key={i} href={`/legal/${encodeURIComponent(item.slug ?? '')}`}>{item.label}</a> : item.kind === 'how' ? <a key={i} href="/legal/about#how-it-works">{item.label}</a> : item.kind === 'install' ? <PwaInstallMenu key={i} label={item.label} showArrow={false} /> : standalone ? <a key={i} href="/?help=1">{item.label}</a> : <button key={i} type="button" onClick={() => window.dispatchEvent(new Event('help:open'))}>{item.label}</button>)}</nav>)}</div><div className="site-footer-bottom"><span>© {new Date().getFullYear()} ДещоТреба · {settings.slogan}</span><span>{settings.infoText}</span></div></footer>
   return <footer className="site-footer" aria-label="Інформація про сервіс">
     <div className="site-footer-columns">
       <nav aria-label="Про нас"><h2>Про нас</h2>
@@ -20,7 +29,7 @@ export function SiteFooter({ standalone = false }: { standalone?: boolean }) {
       <nav aria-label="Допомога"><h2>Допомога</h2>
         {standalone ? <a href="/?help=1">Центр допомоги</a> : <button type="button" onClick={() => window.dispatchEvent(new Event('help:open'))}>Центр допомоги</button>}
         <a href="/legal/safety#report">Повідомити про порушення</a>
-        <PwaInstallMenu />
+        <PwaInstallMenu showArrow={false} />
       </nav>
     </div>
     <div className="site-footer-bottom"><span>© {new Date().getFullYear()} ДещоТреба · Поруч і для тебе</span><span>Правові документи — проєкти</span></div>
@@ -45,29 +54,63 @@ function StorageSettings() {
   </section>
 }
 
+function InformationAcceptance({ revisionId }: { revisionId: string }) {
+  const [status, setStatus] = useState<'loading' | 'login' | 'accepted' | 'needed' | 'error'>('loading')
+  useEffect(() => {
+    const controller = new AbortController()
+    setStatus('loading')
+    fetch('/api/information/acceptances', { credentials: 'include', cache: 'no-store', signal: controller.signal }).then(async response => {
+      if (response.status === 401) { setStatus('login'); return }
+      if (!response.ok) throw new Error('unavailable')
+      const data = await response.json() as { documents: { id: string; accepted: boolean }[] }
+      const current = data.documents.find(item => item.id === revisionId)
+      setStatus(current ? current.accepted ? 'accepted' : 'needed' : 'error')
+    }).catch(error => { if (error.name !== 'AbortError') setStatus('error') })
+    return () => controller.abort()
+  }, [revisionId])
+  const accept = async () => {
+    setStatus('loading')
+    try {
+      const response = await fetch(`/api/information/acceptances/${encodeURIComponent(revisionId)}`, { method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      setStatus(response.ok ? 'accepted' : 'error')
+    } catch { setStatus('error') }
+  }
+  return <section aria-label="Прийняття редакції">{status === 'loading' ? <p>Перевіряємо стан прийняття…</p> : status === 'login' ? <p>Щоб прийняти цю редакцію, <a href="/auth/login">увійдіть</a>.</p> : status === 'accepted' ? <p>Цю редакцію прийнято.</p> : status === 'needed' ? <button type="button" onClick={() => void accept()}>Прийняти цю редакцію</button> : <p role="alert">Не вдалося перевірити прийняття. Оновіть сторінку та спробуйте ще раз.</p>}</section>
+}
+
 function LegalPage({ path }: { path: string }) {
   const document = legalDocumentForPath(path)
+  const [published, setPublished] = useState<PublishedInformationPage | null>(null)
+  const [archived, setArchived] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setPublished(null)
+    setArchived(false)
+    const slug = path.replace(/^\/legal\//, '').replace(/\/$/, '')
+    if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fetch(`/api/information/pages/${encodeURIComponent(slug)}`, { signal: controller.signal, cache: 'no-store' }).then(response => { if (response.status === 410) setArchived(true); return response.ok ? response.json() : null }).then(result => { if (result?.page) setPublished(result.page) }).catch(() => undefined)
+    return () => controller.abort()
+  }, [path])
   useEffect(() => {
     const previous = window.document.title
     const description = window.document.querySelector<HTMLMetaElement>('meta[name="description"]')
     const previousDescription = description?.content
-    window.document.title = `${document?.title ?? 'Правова інформація'} — ДещоТреба`
-    if (description && document) description.content = document.summary
+    window.document.title = `${published?.seoTitle || published?.title || document?.title || 'Правова інформація'} — ДещоТреба`
+    if (description && (published || document)) description.content = published?.seoDescription || document?.summary || ''
     const anchor = window.location.hash.slice(1)
     if (anchor) window.document.getElementById(anchor)?.scrollIntoView()
     return () => { window.document.title = previous; if (description && previousDescription !== undefined) description.content = previousDescription }
-  }, [document])
+  }, [document, published])
   return <div className="legal-shell">
     <PwaInvitation autoOffer={false} />
     <a className="legal-skip" href="#legal-main">Перейти до змісту</a>
     <header className="legal-header"><a href="/"><img src="/brand/logo-full.png" alt="ДещоТреба — на головну" /></a><a href="/">До оголошень →</a></header>
     <main className="legal-main" id="legal-main">
       <nav className="legal-breadcrumbs" aria-label="Навігаційний шлях"><a href="/">Головна</a><span aria-hidden="true">/</span><span>Правова інформація</span></nav>
-      {document?.slug !== 'updates' && <aside className="legal-draft" aria-label="Статус документів"><strong>Проєкт для перевірки · не остаточні умови</strong><p>Оператор, контакти та постачальники послуг ще не визначені. Документи не погоджені юристом і не готові для публічного запуску. Ця сторінка не збирає прийняття умов або згоду.</p></aside>}
+      {!archived && !published && document?.slug !== 'updates' && <aside className="legal-draft" aria-label="Статус документів"><strong>Проєкт для перевірки · не остаточні умови</strong><p>Оператор, контакти та постачальники послуг ще не визначені. Документи не погоджені юристом і не готові для публічного запуску. Ця сторінка не збирає прийняття умов або згоду.</p></aside>}
       <div className="legal-layout"><nav className="legal-menu" aria-label="Юридичні документи">{legalDocuments.map(item => <a key={item.slug} href={`/legal/${item.slug}`} aria-current={document?.slug === item.slug ? 'page' : undefined}>{item.title}</a>)}</nav>
-        <article className="legal-article">{document?.slug !== 'updates' && <p className="legal-version">Проєкт від {legalDate} · {legalVersion}</p>}
-          <h1>{document?.title ?? 'Сторінку не знайдено'}</h1>
-          {!document ? <p>Оберіть документ у меню.</p> : <><p className="legal-summary">{document.summary}</p>
+        <article className="legal-article">{published ? <p className="legal-version">Редакція {published.number} · опубліковано {new Date(published.publishedAt).toLocaleDateString('uk-UA')} · діє з {new Date(published.effectiveAt).toLocaleDateString('uk-UA')}</p> : !archived && document?.slug !== 'updates' && <p className="legal-version">Проєкт від {legalDate} · {legalVersion}</p>}
+          <h1>{archived ? 'Сторінка недоступна' : published?.title ?? document?.title ?? 'Сторінку не знайдено'}</h1>
+          {archived ? <p>Цю сторінку архівовано.</p> : published ? <><InformationContent blocks={published.content} />{published.legal && published.requireAcceptance && <InformationAcceptance revisionId={published.id} />}</> : !document ? <p>Оберіть документ у меню.</p> : <><p className="legal-summary">{document.summary}</p>
             <nav className="legal-toc" aria-label="Зміст документа">{document.sections.map(section => <a href={`#${section.id}`} key={section.id}>{section.title}</a>)}</nav>
             {document.sections.map(section => <section id={section.id} key={section.id}><h2>{section.title}</h2>{section.paragraphs.map((text, index) => <p key={index}>{text}</p>)}{section.items && <ul>{section.items.map(item => <li key={item}>{item}</li>)}</ul>}</section>)}
             {document.slug === 'cookies' && <StorageSettings />}
