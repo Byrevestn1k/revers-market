@@ -6,6 +6,11 @@ export type LegalDocument = { slug: string; title: string; summary: string; sect
 
 export const legalDocuments: LegalDocument[] = [
   {
+    slug: 'updates', title: 'Новини та оновлення',
+    summary: 'Тут з’являтимуться новини та важливі зміни платформи.',
+    sections: [{ id: 'news', title: 'Оновлення', paragraphs: ['Поки що нових повідомлень немає.'] }],
+  },
+  {
     slug: 'about', title: 'Про сервіс',
     summary: 'ДещоТреба — українська платформа оголошень і запитів на придбання. Тут можна знайти товар або розповісти, що вам потрібно.',
     sections: [

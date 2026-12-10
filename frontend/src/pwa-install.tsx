@@ -26,7 +26,7 @@ export function PwaInstallMenu() {
     return <button type="button" onClick={() => window.dispatchEvent(new Event('pwa:open-install'))}>Встановити застосунок <span>›</span></button>
 }
 
-export function PwaInvitation({ suppressed = false }: { suppressed?: boolean }) {
+export function PwaInvitation({ suppressed = false, autoOffer = true }: { suppressed?: boolean; autoOffer?: boolean }) {
     const [show, setShow] = useState(false)
     const [instructions, setInstructions] = useState(false)
     const [isInstalled, setInstalled] = useState(installed)
@@ -36,13 +36,13 @@ export function PwaInvitation({ suppressed = false }: { suppressed?: boolean }) 
         const offer = () => { if (!installed() && !dismissed() && window.matchMedia('(max-width: 767px)').matches) { setEditing(false); setInstructions(false); setShow(true) } }
         const finish = () => { deferredPrompt = null; setInstalled(true); setShow(false) }
         const focus = () => { if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]')) setEditing(true) }
-        const timer = window.setTimeout(() => { if (!installed() && !dismissed() && window.matchMedia('(max-width: 767px)').matches) setShow(true) }, 1200)
+        const timer = window.setTimeout(() => { if (autoOffer && !installed() && !dismissed() && window.matchMedia('(max-width: 767px)').matches) setShow(true) }, 1200)
         window.addEventListener('pwa:open-install', open)
         window.addEventListener('pwa:offer-install', offer)
         window.addEventListener('appinstalled', finish)
         document.addEventListener('focusin', focus)
         return () => { clearTimeout(timer); window.removeEventListener('pwa:open-install', open); window.removeEventListener('pwa:offer-install', offer); window.removeEventListener('appinstalled', finish); document.removeEventListener('focusin', focus) }
-    }, [])
+    }, [autoOffer])
     const dismiss = () => { remember(); setShow(false); setInstructions(false) }
     const install = async () => {
         if (deferredPrompt) {

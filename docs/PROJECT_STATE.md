@@ -234,4 +234,6 @@ Step 21: READY FOR INDEPENDENT REVIEW; виправлення Seller Offer пе�
 - The legal draft texts, legal page component and styling were selectively brought from `origin/codex/legal-footer-compliance`; unrelated map, geolocation, privacy and authentication changes were not carried over.
 - The public home uses the draft footer, and `/legal` and `/legal/:document` have server-side SPA entry routes. Draft legal pages remain marked `noindex, nofollow` and are not approved legal documents.
 - This is an incomplete checkpoint, not ready for owner testing: CMS, footer administration, legal publication and acceptance history, feedback, protected attachments, administration, notifications, the full requested navigation and acceptance checks remain to be implemented.
-- Operator details, legal content and publication require the owner's later confirmation. No database migration is included in this checkpoint.
+- The footer now has three groups, an updates page and the existing PWA installer. The feedback link is pending its implementation. No CMS schema or functionality has yet been committed.
+- Operator details, legal content and publication require the owner's later confirmation.
+- Environment checkpoint: the npm registry responds; `npm cache verify` failed with `EMFILE` and Node 21 is outside Vite's declared engine range. A local dependency-copy attempt followed workspace links and overwrote tracked files; those files were restored from the checkpoint before rerunning the legal-route tests. Do not use `robocopy /E` on workspace `node_modules` junctions.
