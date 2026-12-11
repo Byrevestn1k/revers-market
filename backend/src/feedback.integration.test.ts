@@ -64,5 +64,18 @@ if (enabled) {
       const guest = all.body.data.find((row: {user_id:string | null}) => !row.user_id);
       expect(guest).toBeTruthy(); expect((await adminAction(`/api/admin/feedback/${guest.id}/replies`).send({message:'Відповідь гостю'})).body.emailStatus).toBe('not_configured');
     },30000);
+    it('paginates personal and administrative request lists', async () => {
+      await pool.query("INSERT INTO feedback_requests(user_id,category,message,email) SELECT $1,'other','pagination fixture','qa@example.com' FROM generate_series(1,101)", [userId]);
+      const first = await request(app).get('/api/feedback/mine?page=1').set('Cookie',user);
+      const second = await request(app).get('/api/feedback/mine?page=2').set('Cookie',user);
+      expect(first.body.data).toHaveLength(100); expect(first.body.hasMore).toBe(true);
+      expect(second.body.data.length).toBeGreaterThan(0); expect(second.body.hasMore).toBe(false);
+      expect(first.body.data.some((row: {id:string}) => second.body.data.some((other: {id:string}) => row.id === other.id))).toBe(false);
+      const adminFirst = await request(app).get('/api/admin/feedback?q=pagination%20fixture&page=1').set('Cookie',admin);
+      const adminSecond = await request(app).get('/api/admin/feedback?q=pagination%20fixture&page=2').set('Cookie',admin);
+      expect(adminFirst.body.data).toHaveLength(100); expect(adminFirst.body.hasMore).toBe(true);
+      expect(adminSecond.body.data).toHaveLength(1); expect(adminSecond.body.hasMore).toBe(false);
+      expect((await request(app).get('/api/feedback/mine?page=0').set('Cookie',user)).status).toBe(400);
+    },30000);
   });
 } else describe.skip('feedback requires an isolated database', () => { it('requires explicit opt-in', () => {}); });

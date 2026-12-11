@@ -63,11 +63,13 @@ export function feedbackRouter() {
     } catch (error) { await db.query('ROLLBACK'); throw error; } finally { db.release(); }
   }));
   router.get('/mine', requireAuth, handle(async (req, res) => {
+    const page = Number(req.query.page ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) { sendError(res); return; }
     const rows = await pool.query(`SELECT f.id,f.number,f.category,f.message,f.status,f.created_at,f.updated_at,
       COALESCE((SELECT json_agg(json_build_object('id',a.id)) FROM feedback_attachments a WHERE a.feedback_id=f.id),'[]') AS attachments,
       COALESCE((SELECT json_agg(json_build_object('message',r.message,'createdAt',r.created_at) ORDER BY r.created_at) FROM feedback_replies r WHERE r.feedback_id=f.id),'[]') AS replies
-      FROM feedback_requests f WHERE f.user_id=$1 ORDER BY f.created_at DESC LIMIT 100`, [req.authUser!.id]);
-    res.json({ data: rows.rows });
+      FROM feedback_requests f WHERE f.user_id=$1 ORDER BY f.created_at DESC,f.id DESC LIMIT 101 OFFSET $2`, [req.authUser!.id,(page-1)*100]);
+    res.json({ data: rows.rows.slice(0,100), hasMore: rows.rows.length > 100 });
   }));
   router.get('/attachments/:id', requireAuth, handle(async (req, res) => {
     if (!uuid(req.params.id)) { res.status(404).end(); return; }
@@ -92,15 +94,16 @@ export function feedbackAdminRouter() {
   const router = Router(); router.use(privateHeaders);
   router.get('/', requirePermission('feedback.read'), handle(async (req, res) => {
     const { q = '', status = '', category = '', from = '', to = '' } = req.query;
-    if ([q,status,category,from,to].some(v => typeof v !== 'string') || String(q).length > 200 || (status && !statuses.includes(String(status))) || (category && !categories.includes(String(category))) || [from,to].some(v => v && !/^\d{4}-\d{2}-\d{2}$/.test(String(v)))) { sendError(res); return; }
+    const page = Number(req.query.page ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || [q,status,category,from,to].some(v => typeof v !== 'string') || String(q).length > 200 || (status && !statuses.includes(String(status))) || (category && !categories.includes(String(category))) || [from,to].some(v => v && !/^\d{4}-\d{2}-\d{2}$/.test(String(v)))) { sendError(res); return; }
     const rows = await pool.query(`SELECT f.id,f.number,f.user_id,u.username,f.email,f.category,f.message,f.diagnostics,f.status,f.created_at,f.updated_at,
       COALESCE((SELECT json_agg(json_build_object('id',a.id)) FROM feedback_attachments a WHERE a.feedback_id=f.id),'[]') AS attachments,
       COALESCE((SELECT json_agg(json_build_object('message',r.message,'emailStatus',r.email_status,'createdAt',r.created_at) ORDER BY r.created_at) FROM feedback_replies r WHERE r.feedback_id=f.id),'[]') AS replies
       FROM feedback_requests f LEFT JOIN users u ON u.id=f.user_id
       WHERE ($1='' OR f.number::text=$1 OR f.message ILIKE '%'||$1||'%') AND ($2='' OR f.status=$2) AND ($3='' OR f.category=$3)
-      AND ($4='' OR f.created_at >= nullif($4,'')::date) AND ($5='' OR f.created_at < nullif($5,'')::date+interval '1 day') ORDER BY f.created_at DESC LIMIT 100`, [q,status,category,from,to]);
+      AND ($4='' OR f.created_at >= nullif($4,'')::date) AND ($5='' OR f.created_at < nullif($5,'')::date+interval '1 day') ORDER BY f.created_at DESC,f.id DESC LIMIT 101 OFFSET $6`, [q,status,category,from,to,(page-1)*100]);
     const count = await pool.query("SELECT count(*)::int AS count FROM feedback_requests WHERE status='new'");
-    res.json({ data: rows.rows, newCount: count.rows[0].count });
+    res.json({ data: rows.rows.slice(0,100), hasMore: rows.rows.length > 100, newCount: count.rows[0].count });
   }));
   router.get('/attachments/:id', requirePermission('feedback.read'), handle(async (req,res) => {
     if (!uuid(req.params.id)) { res.status(404).end(); return; }
