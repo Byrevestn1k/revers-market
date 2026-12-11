@@ -3,4 +3,5 @@
 .pwa-guest-menu{position:relative;z-index:1400;flex:none}.pwa-guest-menu summary{cursor:pointer;list-style:none;padding:8px;font-size:20px}.pwa-guest-menu summary::-webkit-details-marker{display:none}.pwa-guest-menu div{position:absolute;z-index:20;right:0;top:100%;width:215px;padding:8px;background:white;border:1px solid #cbd8cc;border-radius:8px;box-shadow:0 4px 16px #0002}.pwa-guest-menu button{width:100%;border:0;background:white;text-align:left;padding:8px;color:#075d24;cursor:pointer}.pwa-guest-menu button span{float:right}
 .pwa-installed-label{display:block;padding:8px;color:#365b4c}
 .pwa-guest-menu summary{display:grid;place-items:center;min-width:44px;min-height:44px;color:#176338;border-radius:9px}.pwa-guest-menu summary:focus-visible{outline:3px solid #17825a;outline-offset:2px}
+.pwa-guest-menu a{display:block;box-sizing:border-box;min-height:44px;padding:8px;color:#075d24;text-align:left;overflow-wrap:anywhere}
 @media(max-width:760px){.pwa-guest-menu div{left:0;right:auto;max-width:calc(100vw - 100px)}}

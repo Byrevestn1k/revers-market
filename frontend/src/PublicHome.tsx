@@ -103,7 +103,7 @@ export default function PublicHome({ categories, request, user, onAccount, onCre
     return <div className="public-home">
         <header className="market-header"><div className="market-header-inner">
             <a className="market-logo" href="/" aria-label="ДещоТреба — головна"><img className="market-logo-full" src="/brand/logo-full.png" alt="ДещоТреба" /><img className="market-logo-mini" src="/brand/logo-mini.png" alt="ДещоТреба" /></a>
-            {!user && <details className="pwa-guest-menu"><summary aria-label="Меню встановлення" title="Встановлення застосунку"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M4 17v3h16v-3" /></svg></summary><div><PwaInstallMenu /></div></details>}
+            {!user && <details className="pwa-guest-menu"><summary aria-label="Меню встановлення та допомоги" title="Встановлення та допомога"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M4 17v3h16v-3" /></svg></summary><div><PwaInstallMenu /><a href="/feedback">Зворотний зв'язок</a></div></details>}
             {!user && <HelpButton />}
             <button className="market-account" onClick={onAccount}><span><UiIcon name="person" /></span>{user ? 'Мій профіль' : 'Зареєструватися / Увійти'}</button>
             <button className="market-add" onClick={onCreate}>＋ Додати пропозицію</button>

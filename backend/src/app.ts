@@ -1,6 +1,7 @@
 import { listProductSubscriptions, getProductSubscription, saveProductSubscription, deleteProductSubscription, productSubscriptionMatches } from './product-subscriptions.js'
 import { adminRouter } from './admin/router.js'
 import { informationPublicRouter } from './information-public.js'
+import { feedbackRouter } from './feedback.js'
 import { exchangeRates } from './exchange-rates.js'
 import cors from 'cors'
 import express from 'express'
@@ -144,6 +145,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
 
     app.use(cors({ origin: allowedFrontendUrls, credentials: true }))
     app.use(['/api/buy-requests', '/api/products'], express.json({ limit: '56mb' }))
+    app.use('/api/feedback', express.json({ limit: '9mb' }))
     app.use(express.json({ limit: '8mb' }))
     app.get('/api/photo-thumbnail', readOnlyAuth, async (request, response) => {
         const path = typeof request.query.path === 'string' ? request.query.path : ''
@@ -253,7 +255,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     if (existsSync(builtRoot)) app.use(express.static(builtRoot))
     // The Web Push destinations are SPA routes. Public share routes above keep
     // their own server-rendered OG metadata and authorization handling.
-    app.get(['/admin', '/admin/*', '/messages/:id', '/my/requests', '/notifications', '/legal', '/legal/:document'], async (_request, response, next) => {
+    app.get(['/admin', '/admin/*', '/messages/:id', '/my/requests', '/my/feedback', '/feedback', '/notifications', '/legal', '/legal/:document'], async (_request, response, next) => {
         try {
             let seo: { title: string; description: string } | null = null
             const legalPath = /^\/legal(?:\/|$)/.test(_request.path)
@@ -281,6 +283,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     })
     app.use('/api/admin', adminRouter())
     app.use('/api/information', informationPublicRouter())
+    app.use('/api/feedback', feedbackRouter())
     app.use('/api/auth/external', externalAuthRouter(options.providerExchange))
     app.get(['/api/products', '/api/buy-requests', '/api/map/markers'], createSearchRateLimiter())
 

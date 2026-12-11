@@ -13,6 +13,7 @@ import { listResource, resources, resourceDetail } from './resources.js';
 import { operations, applyOperation } from './operations.js';
 import { changeGrant, uuid } from './grants.js';
 import { informationAdminRouter } from './information.js';
+import { feedbackAdminRouter } from '../feedback.js';
 
 const handle = (handler: RequestHandler): RequestHandler => (request, response, next) => {
   Promise.resolve(handler(request, response, next)).catch(next);
@@ -23,6 +24,7 @@ export function adminRouter() {
   router.use(createSearchRateLimiter({ all: true, max: 90 }), requireAuth, loadAdminAccess);
   router.get('/session', (request, response) => response.json({ user: { id: request.authUser!.id, username: request.authUser!.username }, ...request.adminAccess }));
   router.use('/information', informationAdminRouter());
+  router.use('/feedback', feedbackAdminRouter());
   router.get('/dashboard', requirePermission('analytics.read'), handle(async (request, response) => {
     const period = parsePeriod(request.query.from, request.query.to);
     if (!period) { response.status(400).json({ error: 'INVALID_PERIOD', message: 'Період має тривати від 1 мс до 93 днів' }); return; }
