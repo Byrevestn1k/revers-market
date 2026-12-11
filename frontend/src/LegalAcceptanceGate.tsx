@@ -10,5 +10,5 @@ export default function LegalAcceptanceGate({ signedIn }: { signedIn: boolean })
     return () => { controller.abort(); window.removeEventListener('focus', load); };
   }, [signedIn]);
   if (!documents.length) return null;
-  return <div className="legal-acceptance-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="legal-acceptance-heading"><h2 id="legal-acceptance-heading">Ознайомтеся з оновленими документами</h2><p>Для продовження відкрийте та прийміть кожну зазначену редакцію.</p><ul>{documents.map(item => <li key={item.id}><a href={`/legal/${encodeURIComponent(item.slug)}`}>{item.title} · редакція {item.number}</a></li>)}</ul></section></div>;
+  return <aside className="legal-acceptance-notice" aria-labelledby="legal-acceptance-heading"><h2 id="legal-acceptance-heading">Ознайомтеся з оновленими документами</h2><p>Перегляд оголошень і вихід з акаунта доступні. Щоб змінювати дані, відкрийте та прийміть кожну зазначену редакцію.</p><ul>{documents.map(item => <li key={item.id}><a href={`/legal/${encodeURIComponent(item.slug)}`}>{item.title} · редакція {item.number}</a></li>)}</ul></aside>;
 }

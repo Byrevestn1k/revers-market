@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminRequest } from './api';
+import './information-admin.css';
 type Item = { kind: 'page' | 'help' | 'install' | 'how'; slug?: string; label: string; visible: boolean };
 type Group = { title: string; items: Item[] };
 type Footer = { slogan: string; infoText: string; groups: Group[] };
@@ -9,7 +10,7 @@ export function FooterSettings() {
   useEffect(() => { void Promise.all([adminRequest<{ footer: Footer }>('/api/admin/information/footer'), adminRequest<{ data: Page[] }>('/api/admin/information/pages')]).then(([a, b]) => { setFooter(a.footer); setPages(b.data); }).catch(error => setMessage((error as Error).message)); }, []);
   const change = (fn: (next: Footer) => void) => setFooter(current => { if (!current) return current; const next = structuredClone(current); fn(next); return next; });
   const save = async () => { try { await adminRequest('/api/admin/information/footer', { method: 'PUT', body: JSON.stringify(footer) }); setMessage('Футер збережено'); } catch (error) { setMessage((error as Error).message); } };
-  return <main style={{ maxWidth: 1000, padding: 16 }}><h1>Керування футером</h1>{message && <p role="status">{message}</p>}{footer && <>
+  return <main className="information-admin"><h1>Керування футером</h1>{message && <p role="status">{message}</p>}{footer && <>
     <p><label>Слоган <input value={footer.slogan} maxLength={200} onChange={event => change(next => { next.slogan = event.target.value; })} /></label></p>
     <p><label>Інформаційний текст <textarea value={footer.infoText} maxLength={500} onChange={event => change(next => { next.infoText = event.target.value; })} /></label></p>
     {footer.groups.map((group, groupIndex) => <fieldset key={groupIndex}><legend>Блок {groupIndex + 1}</legend><label>Назва <input value={group.title} maxLength={120} onChange={event => change(next => { next.groups[groupIndex].title = event.target.value; })} /></label> <button type="button" disabled={groupIndex === 0} onClick={() => change(next => { [next.groups[groupIndex - 1], next.groups[groupIndex]] = [next.groups[groupIndex], next.groups[groupIndex - 1]]; })}>Блок вгору</button> <button type="button" disabled={groupIndex === footer.groups.length - 1} onClick={() => change(next => { [next.groups[groupIndex + 1], next.groups[groupIndex]] = [next.groups[groupIndex], next.groups[groupIndex + 1]]; })}>Блок вниз</button>

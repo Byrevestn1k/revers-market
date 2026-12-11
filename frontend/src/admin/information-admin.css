@@ -1,0 +1,4 @@
+.information-admin{width:100%;max-width:1000px;min-width:0;box-sizing:border-box;padding:16px;overflow-wrap:anywhere}
+.information-admin fieldset{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.information-admin input:not([type=checkbox]),.information-admin textarea,.information-admin select{max-width:100%;box-sizing:border-box}
+.information-admin button{white-space:normal}

@@ -69,11 +69,20 @@ if (enabled) {
     }, 30000);
     it('records only explicit acceptance of a current published legal edition', async () => {
       const pages = await request(app).get('/api/admin/information/pages').set('Cookie', adminCookie);
-      const terms = pages.body.data.find((page: { slug: string }) => page.slug === 'terms'); legalId = terms.id; legalDraft = terms.draftId;
-      expect((await request(app).delete(`/api/admin/information/pages/${legalId}`).set('Cookie', adminCookie).set('Origin', origin).set('X-Admin-Action', '1').send({})).status).toBe(403);
+      const terms = pages.body.data.find((page: { slug: string }) => page.slug === 'terms');
+      expect((await request(app).delete(`/api/admin/information/pages/${terms.id}`).set('Cookie', adminCookie).set('Origin', origin).set('X-Admin-Action', '1').send({})).status).toBe(403);
+      // Never publish an owner's legal draft during QA: use a disposable synthetic page.
+      const created = await adminPost('/api/admin/information/pages', { slug: 'qa-only-legal-document' });
+      expect(created.status).toBe(201); legalId = created.body.id;
+      await pool.query('UPDATE information_pages SET legal=true WHERE id=$1', [legalId]);
+      const draft = await adminPost(`/api/admin/information/pages/${legalId}/drafts`, { title: 'Навчальний документ', content: [] });
+      expect(draft.status).toBe(201); legalDraft = draft.body.id;
       expect((await adminPost(`/api/admin/information/pages/${legalId}/publish`, { draftId: legalDraft, requireAcceptance: true })).status).toBe(200);
       const before = await request(app).get('/api/information/acceptances').set('Cookie', userCookie);
       expect(before.body.documents.find((item: { id: string }) => item.id === legalDraft).accepted).toBe(false);
+      expect((await request(app).get('/api/auth/me').set('Cookie', userCookie)).status).toBe(200);
+      expect((await request(app).get('/api/products').set('Cookie', userCookie)).status).toBe(200);
+      expect((await request(app).get('/api/buy-requests').set('Cookie', userCookie)).status).toBe(200);
       expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
       const accepted = await request(app).post(`/api/information/acceptances/${legalDraft}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest');
       expect(accepted.status).toBe(201);

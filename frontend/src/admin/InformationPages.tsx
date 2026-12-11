@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { adminRequest } from './api';
 import { InformationContent, type InformationBlock, type InformationInline } from '../information-render';
+import './information-admin.css';
 
 type Page = { id: string; slug: string; title: string; draftId: string | null; legal: boolean; mandatory: boolean };
 type Revision = { id: string; number: number; title: string; content: InformationBlock[]; seo_title: string; seo_description: string; author_id: string | null; published_by: string | null; published_at: string | null; effective_at: string | null };
@@ -24,7 +25,7 @@ export function InformationPages() {
   const canPublish = !!savedDraft && savedDraft.title === title && savedDraft.seo_title === seoTitle && savedDraft.seo_description === seoDescription && JSON.stringify(savedDraft.content) === JSON.stringify(blocks);
   useEffect(() => { void action(list); }, []);
   const update = (index: number, block: InformationBlock) => setBlocks(items => items.map((item, i) => i === index ? block : item));
-  return <main style={{ maxWidth: 1000, padding: 16 }}><h1>Інформаційні сторінки</h1>
+  return <main className="information-admin"><h1>Інформаційні сторінки</h1>
     {message && <p role="alert">{message}</p>}
     <form onSubmit={event => { event.preventDefault(); void action(async () => { const result = await adminRequest<{ id: string }>('/api/admin/information/pages', { method: 'POST', body: JSON.stringify({ slug }) }); setSlug(''); await list(); setSelected(result.id); await load(result.id); }); }}><label>Адреса нової сторінки <input value={slug} onChange={event => setSlug(event.target.value)} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label> <button>Створити</button></form>
     <label>Сторінка <select value={selected} onChange={event => { const id = event.target.value; setSelected(id); setEffectiveAt(''); setRequireAcceptance(false); if (id) void action(() => load(id)); }}><option value="">Оберіть сторінку</option>{pages.map(page => <option key={page.id} value={page.id}>{page.title} ({page.slug})</option>)}</select></label>
