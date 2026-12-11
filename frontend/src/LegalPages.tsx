@@ -5,7 +5,7 @@ import { PwaInstallMenu, PwaInvitation } from './pwa-install'
 import { InformationContent, type PublishedInformationPage } from './information-render'
 import './legal.css'
 
-type FooterSettings = { slogan: string; infoText: string; groups: { title: string; items: { kind: 'page' | 'help' | 'install' | 'how'; label: string; slug?: string; visible: boolean }[] }[] }
+type FooterSettings = { slogan: string; infoText: string; groups: { title: string; items: { kind: 'page' | 'help' | 'install' | 'how' | 'feedback'; label: string; slug?: string; visible: boolean }[] }[] }
 export function SiteFooter({ standalone = false }: { standalone?: boolean }) {
   const [settings, setSettings] = useState<FooterSettings | null>(null)
   useEffect(() => {
@@ -13,7 +13,7 @@ export function SiteFooter({ standalone = false }: { standalone?: boolean }) {
     fetch('/api/information/footer', { cache: 'no-store', signal: controller.signal }).then(response => response.ok ? response.json() : null).then(data => { if (data?.footer) setSettings(data.footer) }).catch(() => undefined)
     return () => controller.abort()
   }, [])
-  if (settings) return <footer className="site-footer" aria-label="Інформація про сервіс"><div className="site-footer-columns">{settings.groups.map((group, index) => <nav key={index} aria-label={group.title}><h2>{group.title}</h2>{group.items.filter(item => item.visible).map((item, i) => item.kind === 'page' ? <a key={i} href={`/legal/${encodeURIComponent(item.slug ?? '')}`}>{item.label}</a> : item.kind === 'how' ? <a key={i} href="/legal/about#how-it-works">{item.label}</a> : item.kind === 'install' ? <PwaInstallMenu key={i} label={item.label} showArrow={false} /> : standalone ? <a key={i} href="/?help=1">{item.label}</a> : <button key={i} type="button" onClick={() => window.dispatchEvent(new Event('help:open'))}>{item.label}</button>)}{group.items.some(item => item.kind === 'help') && <a href="/feedback">Зворотний зв'язок</a>}</nav>)}</div><div className="site-footer-bottom"><span>© {new Date().getFullYear()} ДещоТреба · {settings.slogan}</span><span>{settings.infoText}</span></div></footer>
+  if (settings) return <footer className="site-footer" aria-label="Інформація про сервіс"><div className="site-footer-columns">{settings.groups.map((group, index) => <nav key={index} aria-label={group.title}><h2>{group.title}</h2>{group.items.filter(item => item.visible).map((item, i) => item.kind === 'page' ? <a key={i} href={`/legal/${encodeURIComponent(item.slug ?? '')}`}>{item.label}</a> : item.kind === 'feedback' ? <a key={i} href="/feedback">{item.label}</a> : item.kind === 'how' ? <a key={i} href="/legal/about#how-it-works">{item.label}</a> : item.kind === 'install' ? <PwaInstallMenu key={i} label={item.label} showArrow={false} /> : standalone ? <a key={i} href="/?help=1">{item.label}</a> : <button key={i} type="button" onClick={() => window.dispatchEvent(new Event('help:open'))}>{item.label}</button>)}</nav>)}</div><div className="site-footer-bottom"><span>© {new Date().getFullYear()} ДещоТреба · {settings.slogan}</span><span>{settings.infoText}</span></div></footer>
   return <footer className="site-footer" aria-label="Інформація про сервіс">
     <div className="site-footer-columns">
       <nav aria-label="Про нас"><h2>Про нас</h2>

@@ -26,6 +26,9 @@ if (enabled) {
       expect((await request(app).get('/api/admin/information/pages').set('Cookie', userCookie)).status).toBe(403);
       expect((await request(app).get('/api/information/pages/terms')).status).toBe(404);
       expect((await request(app).post('/api/admin/information/pages').set('Cookie', userCookie).set('Origin', origin).set('X-Admin-Action', '1').send({ slug: 'forbidden' })).status).toBe(403);
+      for (const path of ['/auth/login','/auth/register','/discover','/dashboard','/my/feedback','/feedback']) {
+        const shell = await request(app).get(path); expect(shell.status).toBe(200); expect(shell.headers['cache-control']).toBe('no-store');
+      }
     }, 30000);
     it('creates, saves and publishes an edition without exposing its draft', async () => {
       const created = await adminPost('/api/admin/information/pages', { slug: 'qa-information' });
@@ -66,6 +69,14 @@ if (enabled) {
       footer.groups[1].items[0].visible = true; footer.slogan = 'Перевірений слоган';
       expect((await request(app).put('/api/admin/information/footer').set('Cookie', adminCookie).set('Origin', origin).set('X-Admin-Action', '1').send(footer)).status).toBe(200);
       expect((await request(app).get('/api/information/footer')).body.footer.slogan).toBe('Перевірений слоган');
+      const source = footer.groups.find((group: {items:{kind:string}[]}) => group.items.some(item => item.kind === 'feedback'));
+      const [feedback] = source.items.splice(source.items.findIndex((item: {kind:string}) => item.kind === 'feedback'),1);
+      feedback.label = 'Зв’язатися'; footer.groups[0].items.unshift(feedback);
+      expect((await request(app).put('/api/admin/information/footer').set('Cookie',adminCookie).set('Origin',origin).set('X-Admin-Action','1').send(footer)).status).toBe(200);
+      const publicFooter = (await request(app).get('/api/information/footer')).body.footer;
+      expect(publicFooter.groups[0].items[0]).toMatchObject({kind:'feedback',label:'Зв’язатися',visible:true});
+      feedback.visible = false;
+      expect((await request(app).put('/api/admin/information/footer').set('Cookie',adminCookie).set('Origin',origin).set('X-Admin-Action','1').send(footer)).status).toBe(400);
     }, 30000);
     it('records only explicit acceptance of a current published legal edition', async () => {
       const pages = await request(app).get('/api/admin/information/pages').set('Cookie', adminCookie);
@@ -97,6 +108,8 @@ if (enabled) {
       expect(current.accepted).toBe(false);
       expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
       expect((await request(app).post(`/api/information/acceptances/${legalDraft}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest')).status).toBe(409);
+      expect((await request(app).post(`/api/information/acceptances/${next.body.id}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest')).status).toBe(201);
+      expect((await request(app).get('/api/information/acceptances').set('Cookie', userCookie)).body.documents.find((item: { id: string }) => item.id === next.body.id).accepted).toBe(true);
     }, 30000);
   });
 } else describe.skip('information pages require an isolated database', () => { it('requires explicit opt-in', () => {}); });

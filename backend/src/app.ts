@@ -255,7 +255,7 @@ export const createApp = (options: { providerExchange?: typeof exchangeProfile; 
     if (existsSync(builtRoot)) app.use(express.static(builtRoot))
     // The Web Push destinations are SPA routes. Public share routes above keep
     // their own server-rendered OG metadata and authorization handling.
-    app.get(['/admin', '/admin/*', '/messages/:id', '/my/requests', '/my/feedback', '/feedback', '/notifications', '/legal', '/legal/:document'], async (_request, response, next) => {
+    app.get(['/admin', '/admin/*', '/auth/login', '/auth/register', '/dashboard', '/discover', '/products', '/map', '/my/products', '/my/products/new', '/my/products/:id/edit', '/my/requests', '/my/requests/new', '/requests', '/orders', '/messages', '/messages/:id', '/settings/profile', '/settings/demand-subscriptions', '/settings/product-subscriptions', '/favorites', '/cabinet', '/my/feedback', '/feedback', '/notifications', '/legal', '/legal/:document'], async (_request, response, next) => {
         try {
             let seo: { title: string; description: string } | null = null
             const legalPath = /^\/legal(?:\/|$)/.test(_request.path)
