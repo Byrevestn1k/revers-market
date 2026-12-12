@@ -142,12 +142,21 @@ export function feedbackAdminRouter() {
   }));
   router.post('/:id/replies', requirePermission('feedback.manage'), mutationProtection, handle(async (req,res) => {
     const message = req.body?.message;
-    if (!uuid(req.params.id) || typeof message !== 'string' || !message.trim() || message.length > 5000) { sendError(res); return; }
+    const key = req.get('Idempotency-Key');
+    if (!uuid(req.params.id) || !key || !uuid(key) || typeof message !== 'string' || !message.trim() || message.length > 5000) { sendError(res); return; }
+    const operationHash = createHash('sha256').update(key).digest();
+    const payloadHash = createHash('sha256').update(message.trim()).digest();
     const db = await pool.connect(); let result;
     try { await db.query('BEGIN'); const item = await db.query('SELECT id,number,user_id,email FROM feedback_requests WHERE id=$1 FOR UPDATE', [req.params.id]);
       if (!item.rowCount) { await db.query('ROLLBACK'); res.status(404).end(); return; }
       const f = item.rows[0];
-      const reply = await db.query('INSERT INTO feedback_replies(feedback_id,author_id,message,email_status) VALUES($1,$2,$3,$4) RETURNING id', [f.id,req.authUser!.id,message.trim(),f.user_id ? 'not_required' : 'pending']);
+      const reply = await db.query('INSERT INTO feedback_replies(feedback_id,author_id,message,email_status,operation_hash,payload_hash) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (operation_hash) DO NOTHING RETURNING id', [f.id,req.authUser!.id,message.trim(),f.user_id ? 'not_required' : 'pending',operationHash,payloadHash]);
+      if (!reply.rowCount) {
+        const previous = await db.query('SELECT email_status FROM feedback_replies WHERE operation_hash=$1 AND payload_hash=$2 AND feedback_id=$3 AND author_id=$4', [operationHash,payloadHash,f.id,req.authUser!.id]);
+        await db.query('COMMIT');
+        if (!previous.rowCount) { res.status(409).json({error:'FEEDBACK_OPERATION_CONFLICT'}); return; }
+        res.json({ emailStatus:previous.rows[0].email_status }); return;
+      }
       await db.query('UPDATE feedback_requests SET updated_at=now() WHERE id=$1', [f.id]);
       if (f.user_id) await db.query("INSERT INTO notifications(user_id,type,title,body,feedback_id) VALUES($1,'system',$2,$3,$4)", [f.user_id,`Відповідь на звернення №${f.number}`,'Відкрийте розділ «Мої звернення».',f.id]);
       await db.query("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1,'admin.feedback.reply','feedback',$2,'{}')", [req.authUser!.id,f.id]);

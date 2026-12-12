@@ -1,0 +1,17 @@
+[
+  {
+    "width": 320,
+    "scroll": 320,
+    "install": "instruction panel visible"
+  },
+  {
+    "width": 390,
+    "scroll": 390,
+    "install": "instruction panel visible"
+  },
+  {
+    "width": 1280,
+    "scroll": 1280,
+    "install": "instruction panel visible"
+  }
+]

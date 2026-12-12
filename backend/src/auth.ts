@@ -93,6 +93,7 @@ export const requireAuth: RequestHandler = async (request, response, next: NextF
             || (request.method === 'DELETE' && /^\/api\/offers\/[0-9a-f-]{36}$/i.test(path))
             || (request.method === 'POST' && /^\/api\/offers\/[0-9a-f-]{36}\/reject$/i.test(path))
             || (request.method === 'POST' && path === '/api/reports')
+            || (request.method === 'PATCH' && path === '/api/notifications/read')
         if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !existingObligation && !/^\/api\/information\/acceptances\/[0-9a-f-]+$/i.test(path)) {
             const pending = await pool.query(`SELECT p.slug,r.id,r.number FROM information_pages p
               JOIN LATERAL (SELECT id,number,require_acceptance FROM information_page_revisions WHERE page_id=p.id AND published_at IS NOT NULL AND effective_at<=now() ORDER BY effective_at DESC,number DESC LIMIT 1) r ON true

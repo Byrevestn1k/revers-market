@@ -2,3 +2,4 @@
 .information-admin fieldset{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .information-admin input:not([type=checkbox]),.information-admin textarea,.information-admin select{max-width:100%;box-sizing:border-box}
 .information-admin button{white-space:normal}
+.information-leave-overlay{position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}.information-leave-dialog{background:#fff;color:#18342e;border-radius:8px;padding:20px;width:min(100%,480px);box-sizing:border-box}.information-leave-dialog button{margin:4px}

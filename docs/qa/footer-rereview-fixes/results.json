@@ -1,0 +1,42 @@
+[
+  {
+    "name": "install controls on feedback routes",
+    "status": "PASS"
+  },
+  {
+    "name": "file input reset removal and retry",
+    "status": "PASS"
+  },
+  {
+    "name": "admin duplicate reply click",
+    "status": "PASS"
+  },
+  {
+    "name": "CMS unsaved edits navigation",
+    "status": "PASS"
+  },
+  {
+    "name": "file retained on network error and same-operation retry",
+    "status": "PASS"
+  },
+  {
+    "name": "install on direct request and responsive widths",
+    "status": "PASS"
+  },
+  {
+    "name": "unread support notification before acceptance",
+    "status": "PASS"
+  },
+  {
+    "name": "support navigation when read-mark fails",
+    "status": "PASS"
+  },
+  {
+    "name": "read and legacy notifications before acceptance",
+    "status": "PASS"
+  },
+  {
+    "name": "support notification after accepting training terms",
+    "status": "PASS"
+  }
+]

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { SiteFooter } from './LegalPages';
+import { PwaInvitation } from './pwa-install';
 import './feedback.css';
 
 export const categoryLabels: Record<string, string> = { bug: 'Повідомити про помилку', improvement: 'Запропонувати покращення', complaint: 'Подати скаргу', question: 'Поставити запитання', other: 'Інше' };
@@ -9,6 +10,7 @@ const fileData = (file: File) => new Promise<string>((resolve, reject) => { cons
 
 export function FeedbackPage({ mine = false }: { mine?: boolean }) {
   const feedbackId = new URLSearchParams(location.search).get('request');
+  const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef<{ key:string; body:string } | null>(null); const submitting = useRef(false); const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState(''); const [category, setCategory] = useState('bug'); const [message, setMessage] = useState('');
   const [files, setFiles] = useState<File[]>([]); const [includeInfo, setIncludeInfo] = useState(false); const [notice, setNotice] = useState(''); const [items, setItems] = useState<Item[]>([]); const [page,setPage] = useState(1); const [hasMore,setHasMore] = useState(false);
@@ -25,15 +27,15 @@ export function FeedbackPage({ mine = false }: { mine?: boolean }) {
       if (!pending.current) pending.current = { key:crypto.randomUUID(), body:JSON.stringify({ category, message, email, attachments: await Promise.all(files.map(fileData)), technicalInfo }) };
       const response = await fetch('/api/feedback', { method:'POST', credentials:'include', cache:'no-store', headers:{ 'Content-Type':'application/json', 'X-Requested-With':'XMLHttpRequest', 'Idempotency-Key':pending.current.key }, body: pending.current.body });
       const result = await response.json(); if (!response.ok) throw new Error(result.message ?? 'Не вдалося надіслати звернення.');
-      pending.current = null; setNotice(`Звернення №${result.number} збережено. Дякуємо!`); setMessage(''); setFiles([]); setIncludeInfo(false);
+      pending.current = null; setNotice(`Звернення №${result.number} збережено. Дякуємо!`); setMessage(''); setFiles([]); if (fileInput.current) fileInput.current.value = ''; setIncludeInfo(false);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Не вдалося надіслати звернення.'); }
     finally { submitting.current = false; setLoading(false); }
   }
-  return <><main className="feedback-page"><a href="/">← На головну</a><h1>{mine ? 'Мої звернення' : "Зворотний зв'язок"}</h1>{notice && <p role="status">{notice}</p>}
+  return <><PwaInvitation autoOffer={false} /><main className="feedback-page"><a href="/">← На головну</a><h1>{mine ? 'Мої звернення' : "Зворотний зв'язок"}</h1>{notice && <p role="status">{notice}</p>}
     {mine ? <>{items.map(item => <article className="feedback-card" key={item.id}><h2>Звернення №{item.number}</h2><p>{new Date(item.created_at).toLocaleString('uk-UA')} · {categoryLabels[item.category]} · {statusLabels[item.status]}</p><p className="feedback-message">{item.message}</p>{item.attachments.map(a => <a key={a.id} href={`/api/feedback/attachments/${a.id}`} target="_blank" rel="noreferrer">Переглянути скриншот</a>)}{item.replies.map((reply,index) => <div key={index}><strong>Відповідь адміністрації · {new Date(reply.createdAt).toLocaleString('uk-UA')}</strong><p className="feedback-message">{reply.message}</p></div>)}</article>)}{feedbackId ? <a href="/my/feedback">Усі звернення</a> : <nav aria-label="Сторінки звернень"><button type="button" disabled={page === 1} onClick={() => setPage(page-1)}>Попередня</button> <span>Сторінка {page}</span> <button type="button" disabled={!hasMore} onClick={() => setPage(page+1)}>Наступна</button></nav>}<a href="/feedback">Нове звернення</a></> : <form onChange={() => { if (!submitting.current) pending.current = null; }} onSubmit={event => void submit(event)}><fieldset disabled={loading}><label>Тип звернення<select value={category} onChange={e => { setCategory(e.target.value); setIncludeInfo(false); }}>{Object.entries(categoryLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       {category === 'complaint' && <p>Для скарги на конкретне оголошення або користувача скористайтеся кнопкою скарги біля відповідного об’єкта.</p>}
       <label>Повідомлення<textarea required maxLength={5000} value={message} onChange={e => setMessage(e.target.value)} /></label><label>Електронна пошта для відповіді<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <p>Не додавайте конфіденційну інформацію до повідомлення та скриншотів.</p><label>Скриншоти (необов’язково)<input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e => setFiles(Array.from(e.target.files ?? []))} /></label>
+      <p>Не додавайте конфіденційну інформацію до повідомлення та скриншотів.</p><label>Скриншоти (необов’язково)<input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e => setFiles(Array.from(e.target.files ?? []))} /></label>{files.length > 0 && <div><p>Вибрано файлів: {files.length}</p>{files.map((file,index) => <p key={`${file.name}-${index}`}>{file.name} <button type="button" onClick={() => { setFiles(old => old.filter((_,i) => i !== index)); if (fileInput.current) fileInput.current.value = ''; pending.current = null; }}>Видалити</button></p>)}</div>}
       {category === 'bug' && <label><input type="checkbox" checked={includeInfo} onChange={e => setIncludeInfo(e.target.checked)} /> Додати технічну інформацію про пристрій</label>}<button type="submit">{loading ? 'Надсилання…' : 'Надіслати'}</button></fieldset><p><a href="/my/feedback">Мої звернення</a></p></form>}
   </main><SiteFooter standalone /></>;
 }

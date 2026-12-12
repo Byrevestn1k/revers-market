@@ -1,0 +1,14 @@
+[
+  {
+    "name": "select page stay and save before navigation",
+    "status": "PASS"
+  },
+  {
+    "name": "save failure keeps draft and warning",
+    "status": "PASS"
+  },
+  {
+    "name": "browser back and reload protect edits",
+    "status": "PASS"
+  }
+]

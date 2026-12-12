@@ -231,6 +231,10 @@ Step 21: READY FOR INDEPENDENT REVIEW; виправлення Seller Offer пе�
 У гілці `codex/step-32-ux-refinement` вдосконалено навчання і вибір дії для нового товару. Деталі, результати перевірок і питання щодо статусів: [STEP_32_UX_REFINEMENT.md](STEP_32_UX_REFINEMENT.md). Очікується незалежний огляд Sol.
 # Footer, content management and feedback — work in progress
 
+## Targeted fixes after SOL final re-review
+
+R01–R05 have targeted fixes, browser coverage and isolated database tests. The test report, migration 084 evidence, screenshots and remaining physical-device limitations are in [FOOTER_TARGETED_REREVIEW_FIXES.md](FOOTER_TARGETED_REREVIEW_FIXES.md). The branch awaits targeted independent SOL re-review; it has not been integrated into main.
+
 ## SOL review fixes — acceptance incomplete
 
 SOL-01 and SOL-02 have code changes and focused API tests. Migration 083 was exercised on an isolated populated copy, and the 32 reported failures reproduced identically on main and the branch. Browser automation timed out twice, so the required browser, attachment privacy and PWA acceptance is not complete. See [FOOTER_SOL_FIXES.md](FOOTER_SOL_FIXES.md) and [FOOTER_SOL_FAILURES.md](FOOTER_SOL_FAILURES.md). Do not mark ready for SOL re-review until the remaining required checks are completed.

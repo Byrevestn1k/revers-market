@@ -94,7 +94,7 @@ if (enabled) {
       expect((await request(app).get('/api/auth/me').set('Cookie', userCookie)).status).toBe(200);
       expect((await request(app).get('/api/products').set('Cookie', userCookie)).status).toBe(200);
       expect((await request(app).get('/api/buy-requests').set('Cookie', userCookie)).status).toBe(200);
-      expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
+      expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).status).toBe(200);
       const accepted = await request(app).post(`/api/information/acceptances/${legalDraft}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest');
       expect(accepted.status).toBe(201);
       expect((await request(app).get('/api/information/acceptances').set('Cookie', userCookie)).body.documents.find((item: { id: string }) => item.id === legalDraft).accepted).toBe(true);
@@ -106,7 +106,7 @@ if (enabled) {
       expect((await adminPost(`/api/admin/information/pages/${legalId}/publish`, { draftId: next.body.id, requireAcceptance: true })).status).toBe(200);
       const current = (await request(app).get('/api/information/acceptances').set('Cookie', userCookie)).body.documents.find((item: { id: string }) => item.id === next.body.id);
       expect(current.accepted).toBe(false);
-      expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
+      expect((await request(app).patch('/api/notifications/read').set('Cookie', userCookie).send({})).status).toBe(200);
       expect((await request(app).post(`/api/information/acceptances/${legalDraft}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest')).status).toBe(409);
       expect((await request(app).post(`/api/information/acceptances/${next.body.id}`).set('Cookie', userCookie).set('Origin', origin).set('X-Requested-With', 'XMLHttpRequest')).status).toBe(201);
       expect((await request(app).get('/api/information/acceptances').set('Cookie', userCookie)).body.documents.find((item: { id: string }) => item.id === next.body.id).accepted).toBe(true);

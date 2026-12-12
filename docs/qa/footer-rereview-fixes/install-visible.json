@@ -1,0 +1,47 @@
+[
+  {
+    "path": "/feedback",
+    "width": 320,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback",
+    "width": 320,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback?request=00000000-0000-4000-8000-000000000000",
+    "width": 320,
+    "panelInViewport": true
+  },
+  {
+    "path": "/feedback",
+    "width": 390,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback",
+    "width": 390,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback?request=00000000-0000-4000-8000-000000000000",
+    "width": 390,
+    "panelInViewport": true
+  },
+  {
+    "path": "/feedback",
+    "width": 1280,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback",
+    "width": 1280,
+    "panelInViewport": true
+  },
+  {
+    "path": "/my/feedback?request=00000000-0000-4000-8000-000000000000",
+    "width": 1280,
+    "panelInViewport": true
+  }
+]

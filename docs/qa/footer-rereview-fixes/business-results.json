@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "steps": [
+    "UI: product created",
+    "UI: request created",
+    "UI: offer created",
+    "UI: offer accepted and order created",
+    "UI: order completed before acceptance",
+    "UI: mutual reviews",
+    "UI: training acceptance",
+    "UI: new listing after acceptance"
+  ]
+}

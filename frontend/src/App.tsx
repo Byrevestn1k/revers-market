@@ -1982,7 +1982,7 @@ function NotificationsView({ notify, scope, userId, sessionId, onNotificationsCh
             setUnreadCounts(result.unreadCounts); onNotificationsChange(result.unreadCounts)
             setNotifications(current => unreadOnly ? current.filter(row => row.id !== item.id) : current.map(row => row.id === item.id ? { ...row, readAt: row.readAt || new Date().toISOString() } : row))
             if (destination) goDestination(destination)
-        } catch (caught) { setMutationError((caught as Error).message) }
+        } catch (caught) { setMutationError((caught as Error).message); if (destination && (item.feedbackId || (item.type === 'system' && /^Відповідь на звернення №\d+$/.test(item.title)))) goDestination(destination) }
     }
     const markContextRead = async () => {
         setMutationError('')
