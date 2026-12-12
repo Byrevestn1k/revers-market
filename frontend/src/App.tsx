@@ -1468,7 +1468,7 @@ function DemandNotificationDetails({ item }: { item: BuyRequestPreview }) {
     const receipt = item.deliveryOptions?.length ? deliveryOptionsLabel(item.deliveryOptions) : item.receiptMethod ? receiptLabels[item.receiptMethod].split(' — ')[0] : item.deliveryPreferred ? 'Можна узгодити' : 'Не вказано'
     return <div className="demand-notification-details"><dl><div><dt>Кількість</dt><dd>{item.quantity} {unitLabel(item.unit)}</dd></div><div><dt>Бюджет за {unitLabel(item.unit)}</dt><dd>{budget}</dd></div><div><dt>Отримання</dt><dd>{receipt}</dd></div><div><dt>Населений пункт</dt><dd>{item.publicPlace}</dd></div>{item.deadline && <div><dt>Потрібно до</dt><dd>{new Date(item.deadline).toLocaleDateString('uk-UA')}</dd></div>}</dl>{item.description && <><p className="demand-notification-description-desktop">{item.description}</p><details className="demand-notification-description"><summary>Короткий опис</summary><p>{item.description}</p></details></>}</div>
 }
-type Notification = { buyRequestPreview?: BuyRequestPreview | null; id: string; type: string; title: string; body: string; context: 'selling' | 'buying' | null; orderId: string | null; conversationId: string | null; buyRequestId: string | null; productId?: string | null; offerId?: string | null; directProposalId?: string | null; readAt: string | null; createdAt: string }
+type Notification = { buyRequestPreview?: BuyRequestPreview | null; id: string; type: string; title: string; body: string; context: 'selling' | 'buying' | null; orderId: string | null; conversationId: string | null; buyRequestId: string | null; productId?: string | null; offerId?: string | null; directProposalId?: string | null; feedbackId?: string | null; readAt: string | null; createdAt: string }
 type NotificationUnreadCounts = { total: number; buying: number; selling: number; legacy: number }
 type NotificationListResponse = { notifications: Notification[]; unreadCounts: NotificationUnreadCounts; nextCursor?: string | null }
 type PublicProfile = { id: string; username: string; nickname: string | null; avatarUrl: string | null; bio: string | null; countryCode: string; location: string | null; phone: string | null; statistics: { listingsCount: number; completedDealsCount: number; responseRate: number | null }; ratingSummary: { average: number | null; count: number }; sellerRating: { average: number | null; count: number }; buyerRating: { average: number | null; count: number }; createdAt: string; lastSeenAt: string | null }
@@ -1969,8 +1969,9 @@ function NotificationsView({ notify, scope, userId, sessionId, onNotificationsCh
     useEffect(() => { setActiveContext(scope) }, [scope])
     const contextItems = notifications
     const contextUnread = (context: 'buying' | 'selling' | 'legacy') => unreadCounts[context] ?? 0
+    const goDestination = (destination: string) => { if (destination === '/my/feedback' || destination.startsWith('/my/feedback?')) window.location.assign(destination); else onNavigate(destination) }
     const markOneRead = async (item: Notification, destination?: string) => {
-        if (item.readAt) { if (destination) onNavigate(destination); return }
+        if (item.readAt) { if (destination) goDestination(destination); return }
         setMutationError('')
         const sequence = loadSequence.current
         try {
@@ -1980,7 +1981,7 @@ function NotificationsView({ notify, scope, userId, sessionId, onNotificationsCh
             if (sequence !== loadSequence.current) return
             setUnreadCounts(result.unreadCounts); onNotificationsChange(result.unreadCounts)
             setNotifications(current => unreadOnly ? current.filter(row => row.id !== item.id) : current.map(row => row.id === item.id ? { ...row, readAt: row.readAt || new Date().toISOString() } : row))
-            if (destination) onNavigate(destination)
+            if (destination) goDestination(destination)
         } catch (caught) { setMutationError((caught as Error).message) }
     }
     const markContextRead = async () => {
@@ -1995,7 +1996,7 @@ function NotificationsView({ notify, scope, userId, sessionId, onNotificationsCh
             setNotifications(current => unreadOnly ? [] : current.map(row => ({ ...row, readAt: row.readAt || new Date().toISOString() })))
         } catch (caught) { setMutationError((caught as Error).message) }
     }
-    const destinationFor = (item: Notification) => item.productId ? `/products/${encodeURIComponent(item.productId)}` : item.offerId && item.context === 'buying' && item.buyRequestId ? `/my/requests?request=${encodeURIComponent(item.buyRequestId)}&offer=${encodeURIComponent(item.offerId)}` : item.offerId && item.context === 'selling' ? `/requests?offer=${encodeURIComponent(item.offerId)}` : item.conversationId ? `/messages/${encodeURIComponent(item.conversationId)}${item.directProposalId ? `?proposal=${encodeURIComponent(item.directProposalId)}` : ''}` : item.buyRequestId ? `/buy-requests/${encodeURIComponent(item.buyRequestId)}` : item.orderId ? `/orders?order=${encodeURIComponent(item.orderId)}` : '/my/requests'
+    const destinationFor = (item: Notification) => item.feedbackId ? `/my/feedback?request=${encodeURIComponent(item.feedbackId)}` : item.type === 'system' && /^Відповідь на звернення №\d+$/.test(item.title) ? '/my/feedback' : item.productId ? `/products/${encodeURIComponent(item.productId)}` : item.offerId && item.context === 'buying' && item.buyRequestId ? `/my/requests?request=${encodeURIComponent(item.buyRequestId)}&offer=${encodeURIComponent(item.offerId)}` : item.offerId && item.context === 'selling' ? `/requests?offer=${encodeURIComponent(item.offerId)}` : item.conversationId ? `/messages/${encodeURIComponent(item.conversationId)}${item.directProposalId ? `?proposal=${encodeURIComponent(item.directProposalId)}` : ''}` : item.buyRequestId ? `/buy-requests/${encodeURIComponent(item.buyRequestId)}` : item.orderId ? `/orders?order=${encodeURIComponent(item.orderId)}` : '/my/requests'
     const selectContext = (context: 'buying' | 'selling' | 'legacy') => { setActiveContext(context); if (context !== 'legacy') { localStorage.setItem('notificationContext', context); onScopeChange(context) } }
     const dateGroup = (value: string) => { const date = new Date(value); const today = new Date(); const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1); return date.toDateString() === today.toDateString() ? 'Сьогодні' : date.toDateString() === yesterday.toDateString() ? 'Учора' : 'Раніше' }
     return <section className="content notifications-view">

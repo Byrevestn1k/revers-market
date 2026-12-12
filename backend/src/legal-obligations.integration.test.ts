@@ -35,7 +35,7 @@ if (enabled) {
       expect((await guest.post('/api/auth/logout')).status).toBe(204);
       expect((await guest.post('/api/auth/login').send({username:`legal_new_${suffix}`,password})).status).toBe(200);
       expect((await guest.get('/api/information/acceptances')).status).toBe(200);
-      expect((await guest.post('/api/feedback').set('Origin',origin).set('X-Requested-With','XMLHttpRequest').send({category:'question',message:'Тестове звернення',email:'qa@example.com'})).status).toBe(201);
+      expect((await guest.post('/api/feedback').set('Origin',origin).set('X-Requested-With','XMLHttpRequest').set('Idempotency-Key',randomUUID()).send({category:'question',message:'Тестове звернення',email:'qa@example.com'})).status).toBe(201);
       expect((await seller.post('/api/products').send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
       expect((await buyer.post('/api/buy-requests').send({})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');
       expect((await seller.patch(`/api/products/${productId}`).send({title:'Редагування'})).body.error).toBe('DOCUMENT_ACCEPTANCE_REQUIRED');

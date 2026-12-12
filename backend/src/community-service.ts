@@ -35,7 +35,7 @@ export const listNotifications = async (user: AuthUser, params: { context?: unkn
         } catch { return invalid('Невірний курсор') }
     }
     const [result, unreadResult] = await Promise.all([
-        pool.query(`SELECT n.id, n.type, n.title, n.body, n.context, n.order_id AS "orderId", n.conversation_id AS "conversationId", n.buy_request_id AS "buyRequestId", n.product_id AS "productId", n.offer_id AS "offerId", n.direct_proposal_id AS "directProposalId", n.read_at AS "readAt", n.created_at AS "createdAt",
+        pool.query(`SELECT n.id, n.type, n.title, n.body, n.context, n.order_id AS "orderId", n.conversation_id AS "conversationId", n.buy_request_id AS "buyRequestId", n.product_id AS "productId", n.offer_id AS "offerId", n.direct_proposal_id AS "directProposalId", n.feedback_id AS "feedbackId", n.read_at AS "readAt", n.created_at AS "createdAt",
         to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt",
         CASE WHEN r.id IS NOT NULL AND n.context IN ('buying', 'selling') THEN json_build_object(
             'title', r.title, 'quantity', r.requested_quantity::float8, 'unit', r.unit,

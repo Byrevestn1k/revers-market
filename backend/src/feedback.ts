@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from 'express';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { pool } from './db/client.js';
 import { optionalAuth, requireAuth } from './auth.js';
@@ -51,13 +52,23 @@ export function feedbackRouter() {
     const origin = req.get('Origin');
     if (origin !== new URL(process.env.FRONTEND_URL ?? 'http://localhost:5173').origin || req.get('X-Requested-With') !== 'XMLHttpRequest') { res.status(403).json({ error: 'CSRF_REJECTED' }); return; }
     const { category, message, email, attachments = [], technicalInfo = null } = req.body ?? {};
+    const operationKey = req.get('Idempotency-Key');
+    if (!operationKey || !uuid(operationKey)) { sendError(res, 'Оновіть сторінку та повторіть надсилання.'); return; }
     if (!categories.includes(category) || typeof message !== 'string' || !message.trim() || message.length > 5000 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { sendError(res); return; }
     let files: Buffer[], info: Record<string, string> | null;
     try { files = await validateFeedbackImages(attachments); info = diagnostics(technicalInfo); if (category !== 'bug' && info) throw new Error('diagnostics'); } catch { sendError(res, 'Перевірте скриншоти та технічну інформацію'); return; }
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
-      const result = await db.query('INSERT INTO feedback_requests(user_id,category,message,email,diagnostics) VALUES($1,$2,$3,$4,$5) RETURNING number', [req.authUser?.id ?? null, category, message.trim(), email.trim(), info]);
+      const operationHash = createHash('sha256').update(operationKey).digest();
+      const payloadHash = createHash('sha256').update(JSON.stringify({category,message:message.trim(),email:email.trim(),attachments,technicalInfo})).digest();
+      const result = await db.query('INSERT INTO feedback_requests(user_id,category,message,email,diagnostics,operation_hash,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (operation_hash) DO NOTHING RETURNING number', [req.authUser?.id ?? null, category, message.trim(), email.trim(), info, operationHash, payloadHash]);
+      if (!result.rowCount) {
+        const existing = await db.query('SELECT number FROM feedback_requests WHERE operation_hash=$1 AND payload_hash=$2 AND user_id IS NOT DISTINCT FROM $3::uuid', [operationHash,payloadHash,req.authUser?.id ?? null]);
+        await db.query('COMMIT');
+        if (!existing.rowCount) { res.status(409).json({ error:'FEEDBACK_OPERATION_CONFLICT', message:'Не вдалося повторити цю операцію.' }); return; }
+        res.status(200).json({ number:existing.rows[0].number }); return;
+      }
       for (const file of files) await db.query("INSERT INTO feedback_attachments(feedback_id,content_type,data) SELECT id,'image/png',$2 FROM feedback_requests WHERE number=$1", [result.rows[0].number, file]);
       await db.query('COMMIT'); res.status(201).json({ number: result.rows[0].number });
     } catch (error) { await db.query('ROLLBACK'); throw error; } finally { db.release(); }
@@ -70,6 +81,15 @@ export function feedbackRouter() {
       COALESCE((SELECT json_agg(json_build_object('message',r.message,'createdAt',r.created_at) ORDER BY r.created_at) FROM feedback_replies r WHERE r.feedback_id=f.id),'[]') AS replies
       FROM feedback_requests f WHERE f.user_id=$1 ORDER BY f.created_at DESC,f.id DESC LIMIT 101 OFFSET $2`, [req.authUser!.id,(page-1)*100]);
     res.json({ data: rows.rows.slice(0,100), hasMore: rows.rows.length > 100 });
+  }));
+  router.get('/mine/:id', requireAuth, handle(async (req, res) => {
+    if (!uuid(req.params.id)) { res.status(404).end(); return; }
+    const rows = await pool.query(`SELECT f.id,f.number,f.category,f.message,f.status,f.created_at,f.updated_at,
+      COALESCE((SELECT json_agg(json_build_object('id',a.id)) FROM feedback_attachments a WHERE a.feedback_id=f.id),'[]') AS attachments,
+      COALESCE((SELECT json_agg(json_build_object('message',r.message,'createdAt',r.created_at) ORDER BY r.created_at) FROM feedback_replies r WHERE r.feedback_id=f.id),'[]') AS replies
+      FROM feedback_requests f WHERE f.id=$1 AND f.user_id=$2`, [req.params.id,req.authUser!.id]);
+    if (!rows.rowCount) { res.status(404).end(); return; }
+    res.json({ data:rows.rows[0] });
   }));
   router.get('/attachments/:id', requireAuth, handle(async (req, res) => {
     if (!uuid(req.params.id)) { res.status(404).end(); return; }
@@ -129,7 +149,7 @@ export function feedbackAdminRouter() {
       const f = item.rows[0];
       const reply = await db.query('INSERT INTO feedback_replies(feedback_id,author_id,message,email_status) VALUES($1,$2,$3,$4) RETURNING id', [f.id,req.authUser!.id,message.trim(),f.user_id ? 'not_required' : 'pending']);
       await db.query('UPDATE feedback_requests SET updated_at=now() WHERE id=$1', [f.id]);
-      if (f.user_id) await db.query("INSERT INTO notifications(user_id,type,title,body) VALUES($1,'system',$2,$3)", [f.user_id,`Відповідь на звернення №${f.number}`,'Відкрийте розділ «Мої звернення».']);
+      if (f.user_id) await db.query("INSERT INTO notifications(user_id,type,title,body,feedback_id) VALUES($1,'system',$2,$3,$4)", [f.user_id,`Відповідь на звернення №${f.number}`,'Відкрийте розділ «Мої звернення».',f.id]);
       await db.query("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1,'admin.feedback.reply','feedback',$2,'{}')", [req.authUser!.id,f.id]);
       await db.query('COMMIT'); result = { ...f, replyId: reply.rows[0].id };
     } catch(error) { await db.query('ROLLBACK'); throw error; } finally { db.release(); }
