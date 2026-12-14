@@ -86,8 +86,13 @@ if (enabled) {
       const created = await adminPost('/api/admin/information/pages', { slug: 'qa-only-legal-document' });
       expect(created.status).toBe(201); legalId = created.body.id;
       await pool.query('UPDATE information_pages SET legal=true WHERE id=$1', [legalId]);
-      const draft = await adminPost(`/api/admin/information/pages/${legalId}/drafts`, { title: 'Навчальний документ', content: [] });
+      expect((await adminPost(`/api/admin/information/pages/${legalId}/drafts`, { title: 'Навчальний документ', content: [], effectiveDate:'2030-02-30' })).status).toBe(400);
+      const draft = await adminPost(`/api/admin/information/pages/${legalId}/drafts`, { title: 'Навчальний документ', content: [], effectiveDate:'2030-04-20', requireAcceptance:true });
       expect(draft.status).toBe(201); legalDraft = draft.body.id;
+      const draftDetails = await request(app).get(`/api/admin/information/pages/${legalId}`).set('Cookie', adminCookie);
+      expect(draftDetails.body.revisions[0]).toMatchObject({ id:legalDraft, draft_effective_date:'2030-04-20', require_acceptance:true, effective_at:null, published_at:null });
+      expect((await request(app).get(`/api/admin/information/pages/${legalId}`).set('Cookie', userCookie)).status).toBe(403);
+      expect((await request(app).get('/api/information/pages/qa-only-legal-document')).status).toBe(404);
       expect((await adminPost(`/api/admin/information/pages/${legalId}/publish`, { draftId: legalDraft, requireAcceptance: true })).status).toBe(200);
       const before = await request(app).get('/api/information/acceptances').set('Cookie', userCookie);
       expect(before.body.documents.find((item: { id: string }) => item.id === legalDraft).accepted).toBe(false);

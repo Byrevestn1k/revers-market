@@ -47,7 +47,7 @@ export function informationAdminRouter() {
     if (!uuid(req.params.id)) { res.status(400).json({ error: 'INVALID_ID' }); return; }
     const page = await pool.query('SELECT p.*,h.draft_id,h.published_id FROM information_pages p LEFT JOIN information_page_heads h ON h.page_id=p.id WHERE p.id=$1', [req.params.id]);
     if (!page.rowCount) { res.status(404).json({ error: 'PAGE_NOT_FOUND' }); return; }
-    const revisions = await pool.query('SELECT id,number,title,content,seo_title,seo_description,author_id,created_at,published_at,published_by,effective_at,require_acceptance FROM information_page_revisions WHERE page_id=$1 ORDER BY number DESC', [req.params.id]);
+    const revisions = await pool.query("SELECT id,number,title,content,seo_title,seo_description,author_id,created_at,published_at,published_by,effective_at,require_acceptance,to_char(draft_effective_date,'YYYY-MM-DD') AS draft_effective_date FROM information_page_revisions WHERE page_id=$1 ORDER BY number DESC", [req.params.id]);
     res.json({ page: page.rows[0], revisions: revisions.rows });
   }));
   router.post('/pages', requirePermission('content.manage'), mutationProtection, handle(async (req, res) => {
@@ -82,16 +82,18 @@ export function informationAdminRouter() {
     } catch (error) { await db.query('ROLLBACK'); throw error; } finally { db.release(); }
   }));
   router.post('/pages/:id/drafts', requirePermission('content.manage'), mutationProtection, handle(async (req, res) => {
-    const { title, content, seoTitle = '', seoDescription = '' } = req.body ?? {};
-    if (!uuid(req.params.id) || !validText(title, 200) || !validateInformationContent(content) || typeof seoTitle !== 'string' || seoTitle.length > 200 || typeof seoDescription !== 'string' || seoDescription.length > 500) { res.status(400).json({ error: 'INVALID_CONTENT' }); return; }
+    const { title, content, seoTitle = '', seoDescription = '', effectiveDate = '', requireAcceptance = false } = req.body ?? {};
+    const validDate = typeof effectiveDate === 'string' && (effectiveDate === '' || (/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) && !effectiveDate.startsWith('0000-') && !Number.isNaN(Date.parse(`${effectiveDate}T00:00:00Z`)) && new Date(`${effectiveDate}T00:00:00Z`).toISOString().slice(0,10) === effectiveDate));
+    if (!uuid(req.params.id) || !validText(title, 200) || !validateInformationContent(content) || typeof seoTitle !== 'string' || seoTitle.length > 200 || typeof seoDescription !== 'string' || seoDescription.length > 500 || !validDate || typeof requireAcceptance !== 'boolean') { res.status(400).json({ error: 'INVALID_CONTENT' }); return; }
     const db = await pool.connect();
     try {
       await db.query('BEGIN'); await db.query("SELECT pg_advisory_xact_lock(hashtext('admin-grants'))");
       if (!await canManage(db, req.authUser!.id)) { await db.query('ROLLBACK'); res.status(403).json({ error: 'PERMISSION_DENIED' }); return; }
-      const page = await db.query('SELECT id FROM information_pages WHERE id=$1 AND archived_at IS NULL FOR UPDATE', [req.params.id]);
+      const page = await db.query('SELECT id,legal FROM information_pages WHERE id=$1 AND archived_at IS NULL FOR UPDATE', [req.params.id]);
       if (!page.rowCount) { await db.query('ROLLBACK'); res.status(404).json({ error: 'PAGE_NOT_FOUND' }); return; }
-      const draft = await db.query(`INSERT INTO information_page_revisions(page_id,number,title,content,seo_title,seo_description,author_id)
-        SELECT $1,coalesce(max(number),0)+1,$2,$3::jsonb,$4,$5,$6 FROM information_page_revisions WHERE page_id=$1 RETURNING id,number`, [req.params.id, title.trim(), JSON.stringify(content), seoTitle, seoDescription, req.authUser!.id]);
+      if (requireAcceptance && !page.rows[0].legal) { await db.query('ROLLBACK'); res.status(400).json({ error: 'INVALID_CONTENT' }); return; }
+      const draft = await db.query(`INSERT INTO information_page_revisions(page_id,number,title,content,seo_title,seo_description,author_id,draft_effective_date,require_acceptance)
+        SELECT $1,coalesce(max(number),0)+1,$2,$3::jsonb,$4,$5,$6,$7::date,$8 FROM information_page_revisions WHERE page_id=$1 RETURNING id,number`, [req.params.id, title.trim(), JSON.stringify(content), seoTitle, seoDescription, req.authUser!.id, effectiveDate || null, requireAcceptance]);
       await db.query('UPDATE information_page_heads SET draft_id=$2 WHERE page_id=$1', [req.params.id, draft.rows[0].id]);
       await db.query("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1,'admin.content.draft','information_page',$2,$3::jsonb)", [req.authUser!.id, req.params.id, JSON.stringify({ result: 'success', revision: draft.rows[0].number })]);
       await db.query('COMMIT'); res.status(201).json(draft.rows[0]);

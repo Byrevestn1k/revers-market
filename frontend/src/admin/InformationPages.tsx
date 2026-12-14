@@ -4,7 +4,7 @@ import { InformationContent, type InformationBlock, type InformationInline } fro
 import './information-admin.css';
 
 type Page = { id: string; slug: string; title: string; draftId: string | null; legal: boolean; mandatory: boolean };
-type Revision = { id: string; number: number; title: string; content: InformationBlock[]; seo_title: string; seo_description: string; author_id: string | null; published_by: string | null; published_at: string | null; effective_at: string | null };
+type Revision = { id: string; number: number; title: string; content: InformationBlock[]; seo_title: string; seo_description: string; author_id: string | null; published_by: string | null; published_at: string | null; effective_at: string | null; draft_effective_date: string | null; require_acceptance: boolean };
 type Detail = { page: { draft_id: string | null }; revisions: Revision[] };
 const plain = (text: string): InformationInline[] => [{ text }];
 // Register before the router mounts so a back navigation can be intercepted
@@ -23,15 +23,15 @@ export function InformationPages() {
   const [blocks, setBlocks] = useState<InformationBlock[]>([]), [preview, setPreview] = useState(false), [message, setMessage] = useState('');
   const [effectiveAt, setEffectiveAt] = useState(''), [requireAcceptance, setRequireAcceptance] = useState(false), [historyId,setHistoryId] = useState('');
   const list = async () => setPages((await adminRequest<{ data: Page[] }>('/api/admin/information/pages')).data);
-  const snapshot = (title:string, seoTitle:string, seoDescription:string, content:InformationBlock[]) => JSON.stringify({title,seoTitle,seoDescription,content});
-  const load = async (id: string) => { const data = await adminRequest<Detail>(`/api/admin/information/pages/${id}`); setDetail(data); setHistoryId(''); const revision = data.revisions.find(item => item.id === data.page.draft_id) ?? data.revisions[0]; if (revision) { choose(revision); baseline.current = snapshot(revision.title,revision.seo_title,revision.seo_description,revision.content); } else { setTitle(''); setSeoTitle(''); setSeoDescription(''); setBlocks([]); baseline.current = snapshot('','','',[]); } };
+  const snapshot = (title:string, seoTitle:string, seoDescription:string, content:InformationBlock[], effectiveDate:string, acceptance:boolean) => JSON.stringify({title,seoTitle,seoDescription,content,effectiveDate,acceptance});
+  const load = async (id: string) => { const data = await adminRequest<Detail>(`/api/admin/information/pages/${id}`); setDetail(data); setHistoryId(''); const revision = data.revisions.find(item => item.id === data.page.draft_id) ?? data.revisions[0]; const isDraft = !!revision && revision.id === data.page.draft_id; const date = isDraft ? revision.draft_effective_date ?? '' : ''; const acceptance = isDraft ? revision.require_acceptance : false; setEffectiveAt(date); setRequireAcceptance(acceptance); if (revision) { choose(revision); baseline.current = snapshot(revision.title,revision.seo_title,revision.seo_description,revision.content,date,acceptance); } else { setTitle(''); setSeoTitle(''); setSeoDescription(''); setBlocks([]); baseline.current = snapshot('','','',[],date,acceptance); } };
   const choose = (revision: Revision) => { setTitle(revision.title); setSeoTitle(revision.seo_title); setSeoDescription(revision.seo_description); setBlocks(structuredClone(revision.content)); setPreview(false); };
   const action = async (fn: () => Promise<void>) => { setMessage(''); try { await fn(); } catch (error) { setMessage((error as Error).message); } };
   const savedDraft = detail?.revisions.find(item => item.id === detail.page.draft_id);
   const canPublish = !!savedDraft && savedDraft.title === title && savedDraft.seo_title === seoTitle && savedDraft.seo_description === seoDescription && JSON.stringify(savedDraft.content) === JSON.stringify(blocks);
-  const dirty = !!selected && !!detail && baseline.current !== snapshot(title,seoTitle,seoDescription,blocks);
+  const dirty = !!selected && !!detail && baseline.current !== snapshot(title,seoTitle,seoDescription,blocks,effectiveAt,requireAcceptance);
   const requestLeave = (next:() => void) => { if (!dirty) { next(); return; } pendingLeave.current = next; setConfirmLeave(true); };
-  const saveDraft = async () => { await adminRequest(`/api/admin/information/pages/${selected}/drafts`, { method:'POST', body:JSON.stringify({title,content:blocks,seoTitle,seoDescription}) }); await load(selected); await list(); setMessage('Чернетку збережено'); };
+  const saveDraft = async () => { await adminRequest(`/api/admin/information/pages/${selected}/drafts`, { method:'POST', body:JSON.stringify({title,content:blocks,seoTitle,seoDescription,effectiveDate:effectiveAt,requireAcceptance}) }); await load(selected); await list(); setMessage('Чернетку збережено'); };
   useEffect(() => {
     if (!dirty) return;
     const currentUrl = window.location.href;

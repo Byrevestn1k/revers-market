@@ -231,6 +231,10 @@ Step 21: READY FOR INDEPENDENT REVIEW; виправлення Seller Offer пе�
 У гілці `codex/step-32-ux-refinement` вдосконалено навчання і вибір дії для нового товару. Деталі, результати перевірок і питання щодо статусів: [STEP_32_UX_REFINEMENT.md](STEP_32_UX_REFINEMENT.md). Очікується незалежний огляд Sol.
 # Footer, content management and feedback — work in progress
 
+## Final CMS P3 fix
+
+The CMS unsaved-change check now includes the draft's effective date and required-acceptance flag, alongside title, content and SEO. Migration `085_information_draft_effective_date.sql` stores the chosen calendar date separately from a published effective timestamp; the existing acceptance flag is stored on the unpublished revision. Publication still uses its existing explicit effective date and acceptance parameters. Chromium on an isolated database verified each field separately, both together, restoring initial values, save/reopen/reload, discard, native reload warning, and title/text/SEO regressions. CMS backend tests: 15 passed; typecheck and production build passed. See [browser results](qa/cms-final-p3/results.json) and [warning screenshot](qa/cms-final-p3/both-warning.png). The working database was not migrated; no actual legal draft was published.
+
 ## Targeted fixes after SOL final re-review
 
 R01–R05 have targeted fixes, browser coverage and isolated database tests. The test report, migration 084 evidence, screenshots and remaining physical-device limitations are in [FOOTER_TARGETED_REREVIEW_FIXES.md](FOOTER_TARGETED_REREVIEW_FIXES.md). The branch awaits targeted independent SOL re-review; it has not been integrated into main.

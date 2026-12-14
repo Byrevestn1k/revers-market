@@ -1,0 +1,26 @@
+[
+  {
+    "name": "date alone warns and reverted date does not",
+    "status": "PASS"
+  },
+  {
+    "name": "checkbox alone warns and reverted checkbox does not",
+    "status": "PASS"
+  },
+  {
+    "name": "save both settings and reopen",
+    "status": "PASS"
+  },
+  {
+    "name": "discard both settings preserves saved draft",
+    "status": "PASS"
+  },
+  {
+    "name": "reload with only date changed warns",
+    "status": "PASS"
+  },
+  {
+    "name": "title text and SEO warnings remain",
+    "status": "PASS"
+  }
+]
